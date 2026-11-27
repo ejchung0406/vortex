@@ -13,14 +13,8 @@
 
 #include <VX_types.h>
 #include "memory.h"
-#include <vector>
-#include <deque>
-#include <queue>
-#include <sstream>
-#include <unordered_map>
-#include <iostream>
-#include <stdlib.h>
-#include <dram_sim.h>
+#include <algorithm>
+#include <dram_memory_adapter.h>
 
 #include "mem_block_pool.h"
 #include "constants.h"
@@ -32,40 +26,25 @@ using namespace vortex;
 
 class Memory::Impl {
 private:
-	// A completed read is not visible to the device the same cycle it leaves
-	// the DRAM model: the platform stages the response and completes a
-	// registered valid/ready handshake at the device boundary, adding two
-	// cycles beyond the response register.
-	static constexpr uint64_t RSP_BOUNDARY_DELAY = 3;
-
-	Memory*   simobject_;
-	Config    config_;
+	using Adapter = DramMemoryAdapter<MemRsp>;
+	Memory* simobject_;
+	Config config_;
 	MemCrossBar::Ptr mem_xbar_;
-	struct CompletedRead {
-		MemRsp response;
-		uint64_t ready_cycle;
-	};
-	std::vector<std::deque<CompletedRead>> completed_reads_;
-	DramSim   dram_sim_;
-	RAM*      ram_;
+	Adapter adapter_;
+	std::vector<bool> presented_;
+	RAM* ram_;
 	Memory::PreSendHook pre_send_hook_;
 	mutable PerfStats perf_stats_;
-	struct DramCallbackArgs {
-		Memory::Impl* memsim;
-		MemReq request;
-		uint32_t bank_id;
-		std::shared_ptr<mem_block_t> rsp_data;  // captured at request time for reads
-	};
 
 public:
 	Impl(Memory* simobject, const Config& config)
 		: simobject_(simobject)
 		, config_(config)
-		, dram_sim_(config.dram)
+		, adapter_(config.dram)
+		, presented_(config.dram.num_channels, false)
 		, ram_(nullptr)
 	{
 		if (config.dram.slice_bind) {
-			completed_reads_.resize(config.num_ports);
 			__assert(config.num_ports == config.dram.num_channels && config.num_ports <= 64,
 			         "slice binding needs one port per DRAM channel and at most 64 channels");
 			for (auto& lane : simobject_->mem_req_in) {
@@ -77,11 +56,18 @@ public:
 		snprintf(sname, 100, "%s-xbar", simobject->name().c_str());
 		mem_xbar_ = MemCrossBar::Create(sname, ArbiterType::RoundRobin, config.num_ports, config.dram.num_channels,
 			[dram = config.dram](const MemCrossBar::ReqType& req) {
-			return dram.locate(req.addr).channel;
-		});
+			return Adapter::physical_port(dram, req.addr);
+		}, config.num_ports > 1, config.num_ports > 1 || config.dram.num_channels > 1, 1);
 		for (uint32_t i = 0; i < config.num_ports; ++i) {
-			simobject->mem_req_in.at(i).bind(&mem_xbar_->ReqIn.at(i));
-			mem_xbar_->RspOut.at(i).bind(&simobject->mem_rsp_out.at(i));
+			if (config.num_ports > 1) {
+				simobject_->mem_req_in[i].bind(&mem_xbar_->ReqIn[i]);
+			}
+			mem_xbar_->RspOut[i].bind(&simobject_->mem_rsp_out[i]);
+		}
+		if (config.num_ports > 1) {
+			for (auto& pin : mem_xbar_->ReqOut) {
+				pin.set_registered_ready(true);
+			}
 		}
 	}
 
@@ -93,48 +79,48 @@ public:
 	}
 
 	void reset() {
-		dram_sim_.reset();
-		for (auto& reads : completed_reads_) {
-			reads.clear();
-		}
+		adapter_.reset();
+		std::fill(presented_.begin(), presented_.end(), false);
 	}
 
 	void tick() {
-		uint32_t num_banks = config_.dram.num_channels;
-		const bool finite_binding = config_.dram.slice_bind && config_.dram.queue_size != 0;
-		uint64_t ready_channels = 0;
-		if (finite_binding) {
-			// The device samples ready before the DRAM tick can free an entry.
-			for (uint32_t i = 0; i < num_banks; ++i) {
-				ready_channels |= uint64_t(dram_sim_.can_accept(i)) << i;
+		for (uint32_t i = 0; i < config_.dram.num_channels; ++i) {
+			auto& out = mem_xbar_ ? mem_xbar_->RspIn.at(i) : simobject_->mem_rsp_out.at(i);
+			// RspIn presents the physical pin to the crossbar. Its one slot
+			// remains the adapter's offer until the crossbar takes it.
+			if (presented_[i] && out.size() == 0) {
+				adapter_.pop_response(i);
+				presented_[i] = false;
 			}
 		}
-		dram_sim_.tick();
-
-		uint64_t now = SimPlatform::instance().cycles();
-		for (uint32_t channel = 0; channel < completed_reads_.size(); ++channel) {
-			auto& reads = completed_reads_.at(channel);
-			if (!reads.empty() && reads.front().ready_cycle <= now
-			 && simobject_->mem_rsp_out.at(channel).try_send(reads.front().response, 0)) {
-				DT(3, simobject_->name() << " mem-rsp" << channel << ": " << reads.front().response);
-				reads.pop_front();
-			}
+		const bool single_source = config_.num_ports == 1;
+		uint32_t active_pin = config_.dram.num_channels;
+		if (single_source && !simobject_->mem_req_in[0].empty()) {
+			active_pin = Adapter::physical_port(config_.dram, simobject_->mem_req_in[0].peek().addr);
 		}
-
-		for (uint32_t i = 0; i < num_banks; ++i) {
-			auto& req_in = mem_xbar_ ? mem_xbar_->ReqOut.at(i) : simobject_->mem_req_in.at(i);
-			if (req_in.empty())
-				continue;
-			if (!(finite_binding ? ((ready_channels >> i) & 1) : dram_sim_.can_accept(i)))
-				continue;
-
-			auto& mem_req = req_in.peek();
-			auto loc = config_.dram.locate(mem_req.addr);
-			__assert(!config_.dram.slice_bind || loc.channel == i, "request arrived at the wrong bound DRAM channel");
-
+		auto request_pin = [&](uint32_t pin) -> SimChannel<MemReq>& {
+			if (single_source) {
+				return simobject_->mem_req_in[0];
+			}
+			return mem_xbar_ ? mem_xbar_->ReqOut[pin] : simobject_->mem_req_in[pin];
+		};
+		adapter_.accept_requests([&](uint32_t pin, uint64_t& address) {
+			if (single_source && pin != active_pin) {
+				return false;
+			}
+			auto& in = request_pin(pin);
+			if (in.empty()) {
+				return false;
+			}
+			address = in.peek().addr;
+			__assert(Adapter::physical_port(config_.dram, address) == pin, "request arrived on the wrong physical memory port");
+			return true;
+		}, [&](uint32_t i, uint64_t address) {
+			auto& req_in = request_pin(i);
+			const auto& mem_req = req_in.peek();
 			std::shared_ptr<mem_block_t> rsp_data;
 			if (ram_) {
-				uint64_t line_addr = mem_req.addr & ~uint64_t(VX_CFG_MEM_BLOCK_SIZE - 1);
+				uint64_t line_addr = address & ~uint64_t(VX_CFG_MEM_BLOCK_SIZE - 1);
 				// Cache fills/writebacks are simulator-internal traffic and
 				// don't carry the kernel's intent (e.g. a write-back cache
 				// reads a write-only buffer to fill the line on write-miss,
@@ -165,43 +151,23 @@ public:
 				pre_send_hook_(mem_req);
 			}
 
-			// enqueue the request to the memory system
-			auto req_args = new DramCallbackArgs{this, mem_req, i, rsp_data};
-			dram_sim_.send_request(
-				i,
-				loc.addr,
-				mem_req.is_write(),
-				[](void* arg)->bool {
-					auto rsp_args = reinterpret_cast<const DramCallbackArgs*>(arg);
-					if (rsp_args->request.is_write()) {
-						delete rsp_args;
-						return true;
-					} else {
-						MemRsp mem_rsp{rsp_args->request.tag, rsp_args->request.hart_id, rsp_args->request.uuid};
-						mem_rsp.data = rsp_args->rsp_data;
-						auto& memory = *rsp_args->memsim;
-						uint32_t channel = rsp_args->bank_id;
-						if (memory.config_.dram.slice_bind) {
-							// The native harness retires DRAM completions before waiting on the device.
-							uint64_t ready = SimPlatform::instance().cycles() + RSP_BOUNDARY_DELAY;
-							memory.completed_reads_.at(channel).push_back({std::move(mem_rsp), ready});
-							delete rsp_args;
-							return true;
-						}
-						auto& rsp_out = memory.mem_xbar_->RspIn.at(channel);
-						if (rsp_out.try_send(mem_rsp, RSP_BOUNDARY_DELAY)) {
-							DT(3, rsp_args->memsim->simobject_->name() << " mem-rsp" << rsp_args->bank_id << ": " << mem_rsp);
-							delete rsp_args;
-							return true;
-						}
-					}
-					return false; // stall
-				},
-				req_args
-			);
+			if (mem_req.is_write()) {
+				adapter_.write(address);
+			} else {
+				adapter_.read(i, address, MemRsp(mem_req.tag, mem_req.hart_id, mem_req.uuid, rsp_data));
+			}
 
 			DT(3, simobject_->name() << " mem-req" << i << ": " << mem_req);
 			req_in.pop();
+		});
+		adapter_.tick();
+		for (uint32_t i = 0; i < config_.dram.num_channels; ++i) {
+			const auto* rsp = adapter_.response(i);
+			auto& out = mem_xbar_ ? mem_xbar_->RspIn.at(i) : simobject_->mem_rsp_out.at(i);
+			if (!presented_[i] && rsp && out.try_send(*rsp, 0)) {
+				DT(3, simobject_->name() << " mem-rsp" << i << ": " << *rsp);
+				presented_[i] = true;
+			}
 		}
 	}
 

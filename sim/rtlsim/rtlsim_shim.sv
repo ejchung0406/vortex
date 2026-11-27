@@ -39,6 +39,7 @@ module rtlsim_shim import VX_gpu_pkg::*; #(
     input wire [MEM_DATA_WIDTH-1:0]         mem_rsp_data [MEM_NUM_BANKS],
     input wire [MEM_TAG_WIDTH-1:0]          mem_rsp_tag [MEM_NUM_BANKS],
     output wire                             mem_rsp_ready [MEM_NUM_BANKS],
+    output wire                             mem_split_rsp_fire [VX_MEM_PORTS],
 
     // DCR write/read request
     input  wire                             dcr_req_valid,
@@ -151,6 +152,7 @@ module rtlsim_shim import VX_gpu_pkg::*; #(
 
     // Adjust memory data width to match AXI interface
     for (genvar i = 0; i < VX_MEM_PORTS; i++) begin : g_mem_adapter
+        assign mem_split_rsp_fire[i] = (SRC_LDATAW > DST_LDATAW) && mem_rsp_valid_a[i] && mem_rsp_ready_a[i];
         VX_mem_data_adapter #(
             .SRC_DATA_WIDTH (VX_MEM_DATA_WIDTH),
             .DST_DATA_WIDTH (MEM_DATA_WIDTH),
