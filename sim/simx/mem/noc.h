@@ -18,6 +18,7 @@
 #include <deque>
 #include <vector>
 #include "types.h"
+#include "stream_xbar.h"
 
 namespace vortex {
 
@@ -80,8 +81,8 @@ public:
   }
 
   // Cycles a request, and a response, take through a switch of this size.
-  static uint32_t req_latency(uint32_t ports) { return 1 + Xbar<MemReq>::tree_levels(ports); }
-  static uint32_t rsp_latency(uint32_t lanes) { return 1 + Xbar<MemRsp>::tree_levels(lanes); }
+  static uint32_t req_latency(uint32_t ports) { return 1 + StreamXbar<MemReq>::tree_levels(ports); }
+  static uint32_t rsp_latency(uint32_t lanes) { return 1 + StreamXbar<MemRsp>::tree_levels(lanes); }
 
 protected:
   void on_reset() {
@@ -178,172 +179,6 @@ private:
     return uint32_t(h & ((1u << lane_bits_) - 1));
   }
 
-  // VX_stream_xbar with a registered two-entry output buffer per output.
-  template <typename Pkt>
-  class Xbar {
-  public:
-    static constexpr uint32_t kMaxFanout = 8;
-
-    // Registered slice levels ahead of an output's join arbiter.
-    static uint32_t tree_levels(uint32_t inputs) {
-      uint32_t levels = 0;
-      for (; inputs > kSliceThreshold; inputs = slice_count(inputs)) {
-        ++levels;
-      }
-      return levels;
-    }
-
-    Xbar(SimObjectBase* owner, uint32_t inputs, uint32_t outputs)
-      : inputs_(inputs)
-      , outputs_(outputs)
-      , join_rr_(outputs)
-      , requests_(outputs) {
-      for (uint32_t n = inputs; n > kSliceThreshold; n = slice_count(n)) {
-        levels_.emplace_back(owner, n, outputs);
-      }
-      this->reset();
-    }
-
-    void reset() {
-      // A round-robin arbiter first grants its input 0.
-      for (auto& level : levels_) {
-        for (uint32_t i = 0; i < level.last.size(); ++i) {
-          level.last[i] = level.slice_size(i % level.slices) - 1;
-        }
-      }
-      uint32_t join_inputs = levels_.empty() ? inputs_ : levels_.back().slices;
-      std::fill(join_rr_.begin(), join_rr_.end(), join_inputs - 1);
-    }
-
-    // One cycle. `eligible(i, pkt)` holds input i's head back, `select(pkt)`
-    // names its output, `taken(i, pkt)` runs when the input's head leaves it
-    // and `convert(i, pkt)` gives the packet its output form. Returns whether
-    // anything is left inside or on its way in.
-    template <typename Eligible, typename Select, typename Taken, typename Convert>
-    bool tick(std::vector<SimChannel<Pkt>>& in, std::vector<SimChannel<Pkt>>& out,
-              Eligible&& eligible, Select&& select, Taken&& taken, Convert&& convert) {
-      bool busy = false;
-      for (auto& r : requests_) {
-        r.clear();
-      }
-      for (uint32_t i = 0; i < inputs_; ++i) {
-        auto& ch = in.at(i);
-        busy |= (ch.size() != 0);
-        if (ch.empty() || !eligible(i, ch.peek())) {
-          continue;
-        }
-        requests_.at(select(ch.peek())).push_back(i);
-      }
-      for (uint32_t o = 0; o < outputs_; ++o) {
-        const auto& reqs = requests_[o];
-        auto accept = [&](uint32_t g, SimChannel<Pkt>& dst, uint32_t& last, uint32_t lo) {
-          auto& ch = in.at(g);
-          if (dst.try_send(convert(g, ch.peek()), 1)) {
-            taken(g, ch.peek());
-            ch.pop();
-            last = g - lo;
-          }
-        };
-        if (levels_.empty()) {
-          if (!reqs.empty()) {
-            auto& last = join_rr_[o];
-            accept(pick(reqs.begin(), reqs.end(), last, inputs_, 0), out.at(o), last, 0);
-          }
-          continue;
-        }
-
-        auto& top = levels_.back();
-        busy |= transfer(top, o, 0, top.slices, out.at(o), join_rr_[o]);
-        for (size_t l = levels_.size() - 1; l > 0; --l) {
-          auto& prev = levels_[l - 1];
-          auto& level = levels_[l];
-          uint32_t base = o * level.slices;
-          for (uint32_t s = 0; s < level.slices; ++s) {
-            busy |= transfer(prev, o, s * kMaxFanout, level.slice_size(s),
-                             level.buffers[base + s], level.last[base + s]);
-          }
-        }
-
-        auto& leaves = levels_.front();
-        uint32_t base = o * leaves.slices;
-        // Requests arrive in input order, so the requests to one slice are contiguous.
-        for (auto first = reqs.begin(); first != reqs.end();) {
-          uint32_t s = *first / kMaxFanout;
-          uint32_t lo = s * kMaxFanout;
-          auto end = first + 1;
-          while (end != reqs.end() && *end - lo < kMaxFanout) {
-            ++end;
-          }
-          auto& last = leaves.last[base + s];
-          accept(pick(first, end, last, leaves.slice_size(s), lo), leaves.buffers[base + s], last, lo);
-          first = end;
-        }
-      }
-      return busy;
-    }
-
-  private:
-    static constexpr uint32_t kSliceThreshold = kMaxFanout + kMaxFanout / 2;
-
-    static uint32_t slice_count(uint32_t inputs) {
-      return inputs / kMaxFanout + (inputs % kMaxFanout != 0);
-    }
-
-    struct SliceLevel {
-      uint32_t inputs;
-      uint32_t slices;
-      std::vector<SimChannel<Pkt>> buffers;
-      std::vector<uint32_t> last;
-
-      SliceLevel(SimObjectBase* owner, uint32_t inputs, uint32_t outputs)
-        : inputs(inputs)
-        , slices(slice_count(inputs))
-        , buffers(outputs * slices, SimChannel<Pkt>(owner, 2))
-        , last(outputs * slices) {
-        for (auto& buf : buffers) {
-          buf.set_registered_ready(true);
-        }
-      }
-
-      uint32_t slice_size(uint32_t s) const {
-        return std::min(kMaxFanout, inputs - s * kMaxFanout);
-      }
-    };
-
-    static bool transfer(SliceLevel& prev, uint32_t output, uint32_t lo, uint32_t size,
-                         SimChannel<Pkt>& dst, uint32_t& last) {
-      bool busy = false;
-      uint32_t base = output * prev.slices + lo;
-      for (uint32_t k = 0; k < size; ++k) {
-        uint32_t g = (last + 1 + k) % size;
-        auto& buf = prev.buffers[base + g];
-        busy |= (buf.size() != 0);
-        if (!buf.empty()) {
-          if (dst.try_send(buf.peek(), 1)) {
-            buf.pop();
-            last = g;
-          }
-          return true;
-        }
-      }
-      return busy;
-    }
-
-    // Round-robin: the first request (ascending, offset by `lo`) after `last`.
-    using RequestIter = std::vector<uint32_t>::const_iterator;
-    static uint32_t pick(RequestIter first, RequestIter end, uint32_t last, uint32_t size, uint32_t lo) {
-      uint32_t start = lo + (last + 1) % size;
-      auto match = std::lower_bound(first, end, start);
-      return match == end ? *first : *match;
-    }
-
-    uint32_t inputs_;
-    uint32_t outputs_;
-    std::vector<SliceLevel> levels_;
-    std::vector<uint32_t> join_rr_;
-    std::vector<std::vector<uint32_t>> requests_;
-  };
-
   struct Delivery {
     uint32_t port;
     uint64_t cycle;
@@ -353,8 +188,8 @@ private:
   uint32_t port_bits_;
   uint32_t lane_bits_;
   uint32_t line_bits_;
-  Xbar<MemReq> req_xbar_;
-  Xbar<MemRsp> rsp_xbar_;
+  StreamXbar<MemReq> req_xbar_;
+  StreamXbar<MemRsp> rsp_xbar_;
   std::vector<uint32_t> in_flight_;
   std::vector<bool>     token_out_;
   std::deque<Delivery>  delivered_;

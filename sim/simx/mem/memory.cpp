@@ -13,6 +13,7 @@
 
 #include <VX_types.h>
 #include "memory.h"
+#include "stream_xbar.h"
 #include <algorithm>
 #include <dram_memory_adapter.h>
 
@@ -24,24 +25,46 @@
 
 using namespace vortex;
 
+namespace {
+
+template <typename Packet>
+struct RoutedMemoryPacket {
+	Packet packet;
+	uint32_t source;
+};
+
+} // namespace
+
 class Memory::Impl {
 private:
-	using Adapter = DramMemoryAdapter<MemRsp>;
+	using Adapter = DramMemoryAdapter<RoutedMemoryPacket<MemRsp>>;
 	Memory* simobject_;
 	Config config_;
-	MemCrossBar::Ptr mem_xbar_;
+	struct ResponsePin {
+		Adapter& adapter;
+		uint32_t pin;
+		bool empty() const { return adapter.response(pin) == nullptr; }
+		unsigned size() const { return !empty(); }
+		const RoutedMemoryPacket<MemRsp>& peek() const { return *adapter.response(pin); }
+		void pop() { adapter.pop_response(pin); }
+	};
 	Adapter adapter_;
+	std::unique_ptr<StreamXbar<RoutedMemoryPacket<MemReq>>> req_xbar_;
+	std::unique_ptr<StreamXbar<MemRsp>> rsp_xbar_;
+	std::vector<SimChannel<RoutedMemoryPacket<MemReq>>> req_buffers_;
+	std::vector<SimChannel<MemRsp>> rsp_buffers_;
+	std::vector<ResponsePin> rsp_pins_;
 	std::vector<bool> presented_;
 	RAM* ram_;
 	Memory::PreSendHook pre_send_hook_;
-	mutable PerfStats perf_stats_;
+	PerfStats perf_stats_;
 
 public:
 	Impl(Memory* simobject, const Config& config)
 		: simobject_(simobject)
 		, config_(config)
 		, adapter_(config.dram)
-		, presented_(config.dram.num_channels, false)
+		, presented_(config.num_ports, false)
 		, ram_(nullptr)
 	{
 		if (config.dram.slice_bind) {
@@ -52,72 +75,99 @@ public:
 			}
 			return;
 		}
-		char sname[100];
-		snprintf(sname, 100, "%s-xbar", simobject->name().c_str());
-		mem_xbar_ = MemCrossBar::Create(sname, ArbiterType::RoundRobin, config.num_ports, config.dram.num_channels,
-			[dram = config.dram](const MemCrossBar::ReqType& req) {
-			return Adapter::physical_port(dram, req.addr);
-		}, config.num_ports > 1, config.num_ports > 1 || config.dram.num_channels > 1, 1);
-		for (uint32_t i = 0; i < config.num_ports; ++i) {
-			if (config.num_ports > 1) {
-				simobject_->mem_req_in[i].bind(&mem_xbar_->ReqIn[i]);
-			}
-			mem_xbar_->RspOut[i].bind(&simobject_->mem_rsp_out[i]);
-		}
 		if (config.num_ports > 1) {
-			for (auto& pin : mem_xbar_->ReqOut) {
-				pin.set_registered_ready(true);
+			req_xbar_ = std::make_unique<StreamXbar<RoutedMemoryPacket<MemReq>>>(simobject, config.num_ports, config.dram.num_channels);
+			req_buffers_.reserve(config.dram.num_channels);
+			for (uint32_t i = 0; i < config.dram.num_channels; ++i) {
+				req_buffers_.emplace_back(simobject, 2);
+				req_buffers_.back().set_registered_ready(true);
+			}
+		}
+		if (config.num_ports > 1 || config.dram.num_channels > 1) {
+			rsp_xbar_ = std::make_unique<StreamXbar<MemRsp>>(simobject, config.dram.num_channels, config.num_ports);
+			for (uint32_t i = 0; i < config.dram.num_channels; ++i) {
+				rsp_pins_.push_back({adapter_, i});
+			}
+			rsp_buffers_.reserve(config.num_ports);
+			for (uint32_t i = 0; i < config.num_ports; ++i) {
+				rsp_buffers_.emplace_back(simobject, 2);
 			}
 		}
 	}
 
-	~Impl() {}
-
-	const PerfStats& perf_stats() const {
-		perf_stats_.bank_stalls = mem_xbar_ ? mem_xbar_->collisions() : 0;
-		return perf_stats_;
-	}
+	const PerfStats& perf_stats() const { return perf_stats_; }
 
 	void reset() {
 		adapter_.reset();
+		perf_stats_ = {};
+		if (req_xbar_) {
+			req_xbar_->reset();
+		}
+		if (rsp_xbar_) {
+			rsp_xbar_->reset();
+			for (auto& out : simobject_->mem_rsp_out) {
+				out.track_pop_cycle();
+			}
+		}
 		std::fill(presented_.begin(), presented_.end(), false);
 	}
 
 	void tick() {
-		for (uint32_t i = 0; i < config_.dram.num_channels; ++i) {
-			auto& out = mem_xbar_ ? mem_xbar_->RspIn.at(i) : simobject_->mem_rsp_out.at(i);
-			// RspIn presents the physical pin to the crossbar. Its one slot
-			// remains the adapter's offer until the crossbar takes it.
+		for (uint32_t i = 0; i < config_.num_ports; ++i) {
+			auto& out = simobject_->mem_rsp_out[i];
 			if (presented_[i] && out.size() == 0) {
-				adapter_.pop_response(i);
+				if (rsp_buffers_.empty()) {
+					adapter_.pop_response(i);
+				} else {
+					// The pin aliases this slot. Registered ready sees a
+					// downstream pop from the previous edge immediately.
+					rsp_buffers_[i].set_registered_ready(out.popped_this_cycle());
+					rsp_buffers_[i].pop();
+				}
 				presented_[i] = false;
 			}
 		}
-		const bool single_source = config_.num_ports == 1;
-		uint32_t active_pin = config_.dram.num_channels;
-		if (single_source && !simobject_->mem_req_in[0].empty()) {
-			active_pin = Adapter::physical_port(config_.dram, simobject_->mem_req_in[0].peek().addr);
+		if (!rsp_buffers_.empty()) {
+			for (uint32_t i = 0; i < config_.num_ports; ++i) {
+				if (!presented_[i] && !rsp_buffers_[i].empty()) {
+					presented_[i] = simobject_->mem_rsp_out[i].try_send(rsp_buffers_[i].peek(), 0);
+				}
+			}
+			rsp_xbar_->tick(rsp_pins_, rsp_buffers_,
+				[](uint32_t, const auto&) { return true; },
+				[](const auto& rsp) { return rsp.source; },
+				[&](uint32_t pin, const auto& rsp) {
+					__unused(pin, rsp);
+					DT(3, simobject_->name() << " mem-rsp" << pin << ": " << rsp.packet);
+				},
+				[](uint32_t, const auto& rsp) { return rsp.packet; });
 		}
-		auto request_pin = [&](uint32_t pin) -> SimChannel<MemReq>& {
-			if (single_source) {
-				return simobject_->mem_req_in[0];
-			}
-			return mem_xbar_ ? mem_xbar_->ReqOut[pin] : simobject_->mem_req_in[pin];
-		};
+		if (req_xbar_) {
+			req_xbar_->tick(simobject_->mem_req_in, req_buffers_,
+				[](uint32_t, const auto&) { return true; },
+				[&](const MemReq& req) { return Adapter::physical_port(config_.dram, req.addr); },
+				[](uint32_t, const auto&) {},
+				[](uint32_t source, const MemReq& req) { return RoutedMemoryPacket<MemReq>{req, source}; });
+			perf_stats_.bank_stalls += req_xbar_->collisions();
+		}
+		auto direct_source = [&](uint32_t pin) { return config_.num_ports == 1 ? 0u : pin; };
 		adapter_.accept_requests([&](uint32_t pin, uint64_t& address) {
-			if (single_source && pin != active_pin) {
+			if (req_buffers_.empty()) {
+				auto& input = simobject_->mem_req_in[direct_source(pin)];
+				if (input.empty()) {
+					return false;
+				}
+				address = input.peek().addr;
+				return Adapter::physical_port(config_.dram, address) == pin;
+			}
+			if (req_buffers_[pin].empty()) {
 				return false;
 			}
-			auto& in = request_pin(pin);
-			if (in.empty()) {
-				return false;
-			}
-			address = in.peek().addr;
-			__assert(Adapter::physical_port(config_.dram, address) == pin, "request arrived on the wrong physical memory port");
+			address = req_buffers_[pin].peek().packet.addr;
 			return true;
 		}, [&](uint32_t i, uint64_t address) {
-			auto& req_in = request_pin(i);
-			const auto& mem_req = req_in.peek();
+			const auto source = req_buffers_.empty() ? direct_source(i) : req_buffers_[i].peek().source;
+			const auto& mem_req = req_buffers_.empty() ? simobject_->mem_req_in[source].peek() : req_buffers_[i].peek().packet;
 			std::shared_ptr<mem_block_t> rsp_data;
 			if (ram_) {
 				uint64_t line_addr = address & ~uint64_t(VX_CFG_MEM_BLOCK_SIZE - 1);
@@ -154,19 +204,26 @@ public:
 			if (mem_req.is_write()) {
 				adapter_.write(address);
 			} else {
-				adapter_.read(i, address, MemRsp(mem_req.tag, mem_req.hart_id, mem_req.uuid, rsp_data));
+				adapter_.read(i, address, {MemRsp(mem_req.tag, mem_req.hart_id, mem_req.uuid, rsp_data), source});
 			}
 
 			DT(3, simobject_->name() << " mem-req" << i << ": " << mem_req);
-			req_in.pop();
+			if (req_buffers_.empty()) {
+				simobject_->mem_req_in[source].pop();
+			} else {
+				req_buffers_[i].pop();
+			}
 		});
 		adapter_.tick();
-		for (uint32_t i = 0; i < config_.dram.num_channels; ++i) {
-			const auto* rsp = adapter_.response(i);
-			auto& out = mem_xbar_ ? mem_xbar_->RspIn.at(i) : simobject_->mem_rsp_out.at(i);
-			if (!presented_[i] && rsp && out.try_send(*rsp, 0)) {
-				DT(3, simobject_->name() << " mem-rsp" << i << ": " << *rsp);
-				presented_[i] = true;
+		if (rsp_buffers_.empty()) {
+			for (uint32_t i = 0; i < config_.num_ports; ++i) {
+				const auto* rsp = adapter_.response(i);
+				if (!presented_[i] && rsp) {
+					presented_[i] = simobject_->mem_rsp_out[i].try_send(rsp->packet, 0);
+					if (presented_[i]) {
+						DT(3, simobject_->name() << " mem-rsp" << i << ": " << rsp->packet);
+					}
+				}
 			}
 		}
 	}
