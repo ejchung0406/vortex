@@ -48,11 +48,43 @@ private:
 		const RoutedMemoryPacket<MemRsp>& peek() const { return *adapter.response(pin); }
 		void pop() { adapter.pop_response(pin); }
 	};
+	struct ResponseRegister {
+		ResponseRegister(Memory* owner, uint32_t source)
+			: queue(owner, 2), pin(owner->mem_rsp_out.at(source)) {}
+
+		bool try_send(const MemRsp& packet, unsigned delay) {
+			const bool first = queue.size() == 0;
+			if (!queue.try_send(packet, delay)) {
+				return false;
+			}
+			if (first) {
+				// The write to an empty output register drives the pin
+				// at that edge, even if its consumer ticks before Memory.
+				presented = pin.try_send(packet, delay);
+			}
+			return true;
+		}
+
+		void tick() {
+			if (presented && pin.size() == 0) {
+				queue.set_registered_ready(pin.popped_this_cycle());
+				queue.pop();
+				presented = false;
+			}
+			if (!presented && !queue.empty()) {
+				presented = pin.try_send(queue.peek(), 0);
+			}
+		}
+
+		SimChannel<MemRsp> queue;
+		SimChannel<MemRsp>& pin;
+		bool presented = false;
+	};
 	Adapter adapter_;
 	std::unique_ptr<StreamXbar<RoutedMemoryPacket<MemReq>>> req_xbar_;
 	std::unique_ptr<StreamXbar<MemRsp>> rsp_xbar_;
 	std::vector<SimChannel<RoutedMemoryPacket<MemReq>>> req_buffers_;
-	std::vector<SimChannel<MemRsp>> rsp_buffers_;
+	std::vector<ResponseRegister> rsp_buffers_;
 	std::vector<ResponsePin> rsp_pins_;
 	std::vector<bool> presented_;
 	RAM* ram_;
@@ -90,7 +122,7 @@ public:
 			}
 			rsp_buffers_.reserve(config.num_ports);
 			for (uint32_t i = 0; i < config.num_ports; ++i) {
-				rsp_buffers_.emplace_back(simobject, 2);
+				rsp_buffers_.emplace_back(simobject, i);
 			}
 		}
 	}
@@ -105,33 +137,25 @@ public:
 		}
 		if (rsp_xbar_) {
 			rsp_xbar_->reset();
-			for (auto& out : simobject_->mem_rsp_out) {
-				out.track_pop_cycle();
+			for (auto& out : rsp_buffers_) {
+				out.presented = false;
+				out.pin.track_pop_cycle();
 			}
 		}
 		std::fill(presented_.begin(), presented_.end(), false);
 	}
 
 	void tick() {
-		for (uint32_t i = 0; i < config_.num_ports; ++i) {
-			auto& out = simobject_->mem_rsp_out[i];
-			if (presented_[i] && out.size() == 0) {
-				if (rsp_buffers_.empty()) {
-					adapter_.pop_response(i);
-				} else {
-					// The pin aliases this slot. Registered ready sees a
-					// downstream pop from the previous edge immediately.
-					rsp_buffers_[i].set_registered_ready(out.popped_this_cycle());
-					rsp_buffers_[i].pop();
-				}
-				presented_[i] = false;
-			}
-		}
-		if (!rsp_buffers_.empty()) {
+		if (rsp_buffers_.empty()) {
 			for (uint32_t i = 0; i < config_.num_ports; ++i) {
-				if (!presented_[i] && !rsp_buffers_[i].empty()) {
-					presented_[i] = simobject_->mem_rsp_out[i].try_send(rsp_buffers_[i].peek(), 0);
+				if (presented_[i] && simobject_->mem_rsp_out[i].size() == 0) {
+					adapter_.pop_response(i);
+					presented_[i] = false;
 				}
+			}
+		} else {
+			for (auto& out : rsp_buffers_) {
+				out.tick();
 			}
 			rsp_xbar_->tick(rsp_pins_, rsp_buffers_,
 				[](uint32_t, const auto&) { return true; },

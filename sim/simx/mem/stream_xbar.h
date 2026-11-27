@@ -60,8 +60,8 @@ public:
   // names its output, `taken(i, pkt)` runs when the input's head leaves it
   // and `convert(i, pkt)` gives the packet its output form. Returns whether
   // anything is left inside or on its way in.
-  template <typename Inputs, typename Eligible, typename Select, typename Taken, typename Convert>
-  bool tick(Inputs& in, std::vector<SimChannel<Pkt>>& out,
+  template <typename Inputs, typename Outputs, typename Eligible, typename Select, typename Taken, typename Convert>
+  bool tick(Inputs& in, Outputs& out,
             Eligible&& eligible, Select&& select, Taken&& taken, Convert&& convert) {
     bool busy = false;
     for (auto& r : requests_) {
@@ -77,7 +77,7 @@ public:
     }
     for (uint32_t o = 0; o < outputs_; ++o) {
       const auto& reqs = requests_[o];
-      auto accept = [&](uint32_t g, SimChannel<Pkt>& dst, uint32_t& last, uint32_t lo) {
+      auto accept = [&](uint32_t g, auto& dst, uint32_t& last, uint32_t lo) {
         auto& ch = in.at(g);
         if (dst.try_send(convert(g, ch.peek()), 1)) {
           taken(g, ch.peek());
@@ -157,8 +157,9 @@ private:
     }
   };
 
+  template <typename Output>
   static bool transfer(SliceLevel& prev, uint32_t output, uint32_t lo, uint32_t size,
-                       SimChannel<Pkt>& dst, uint32_t& last) {
+                       Output& dst, uint32_t& last) {
     bool busy = false;
     uint32_t base = output * prev.slices + lo;
     for (uint32_t k = 0; k < size; ++k) {
