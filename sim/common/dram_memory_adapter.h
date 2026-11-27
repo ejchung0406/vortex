@@ -27,8 +27,9 @@ public:
   DramMemoryAdapter& operator=(const DramMemoryAdapter&) = delete;
 
   static uint32_t physical_port(const DramSim::Config& config, uint64_t addr) {
-    if (config.slice_bind)
+    if (config.slice_bind) {
       return config.locate(addr).channel;
+    }
     uint64_t beat = addr / config.block_size;
 #if !VX_CFG_PLATFORM_MEMORY_INTERLEAVE
     beat >>= VX_CFG_PLATFORM_MEMORY_ADDR_WIDTH - log2ceil(config.num_channels);
@@ -54,8 +55,9 @@ public:
       auto& pins = requests_[ch];
       auto p = std::lower_bound(pins.begin(), pins.end(), next_port_[ch]);
       for (size_t n = 0; n != pins.size() && dram_.can_accept(ch); ++n) {
-        if (p == pins.end())
+        if (p == pins.end()) {
           p = pins.begin();
+        }
         uint32_t grant = *p++;
         accept(grant, addresses_[grant]);
         next_port_[ch] = grant + 1;
@@ -80,8 +82,9 @@ public:
         }
         return false;
       }
-      if (read.waiting)
+      if (read.waiting) {
         output.waiters.pop_front();
+      }
       // Only the tagged beat currently driving valid can leave the controller.
       output.offered.emplace(std::move(read.value));
       read.adapter->pending_.erase(read.self);
@@ -110,8 +113,9 @@ public:
   void reset() {
     dram_.reset();
     pending_.clear();
-    for (auto& output : ports_)
+    for (auto& output : ports_) {
       output = Port{};
+    }
     std::fill(next_port_.begin(), next_port_.end(), 0);
   }
 

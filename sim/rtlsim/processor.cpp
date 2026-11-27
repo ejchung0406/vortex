@@ -695,8 +695,9 @@ private:
         device_->mem_req_ready[p] = !device_->mem_req_valid[p];
       }
       memory_.accept_requests([&](uint32_t p, uint64_t& addr) {
-        if (!device_->mem_req_valid[p])
+        if (!device_->mem_req_valid[p]) {
           return false;
+        }
         addr = physical_address(p);
         return true;
       }, [&](uint32_t p, uint64_t addr) {
@@ -709,8 +710,9 @@ private:
         mem_rd_rsp_ready_[p] = device_->mem_rsp_valid[p] && device_->mem_rsp_ready[p];
       }
 #if VX_CFG_L3_SECTOR_SIZE > VX_CFG_PLATFORM_MEMORY_DATA_SIZE
-      for (uint32_t s = 0; s < VX_CFG_L3_MEM_PORTS; ++s)
+      for (uint32_t s = 0; s < split_sources; ++s) {
         split_delivered_[s] = device_->mem_split_rsp_fire[s];
+      }
 #endif
       return;
     }
@@ -724,9 +726,10 @@ private:
       }
     }
 #if VX_CFG_L3_SECTOR_SIZE > VX_CFG_PLATFORM_MEMORY_DATA_SIZE
-    for (uint32_t s = 0; s < VX_CFG_L3_MEM_PORTS; ++s) {
-      if (split_delivered_[s])
+    for (uint32_t s = 0; s < split_sources; ++s) {
+      if (split_delivered_[s]) {
         split_reads_.delivered(s);
+      }
     }
 #endif
   }
@@ -770,7 +773,7 @@ private:
       MemoryResponse rsp;
       rsp.tag = device_->mem_req_tag[port];
 #if VX_CFG_L3_SECTOR_SIZE > VX_CFG_PLATFORM_MEMORY_DATA_SIZE
-      uint32_t source = rsp.tag & ((uint64_t(1) << log2ceil(VX_CFG_L3_MEM_PORTS)) - 1);
+      uint32_t source = rsp.tag & ((uint64_t(1) << log2ceil(split_sources)) - 1);
       rsp.split_ticket = split_reads_.accept(source, byte_addr, port);
 #endif
       ram_->read(rsp.data.data(), byte_addr, VX_CFG_PLATFORM_MEMORY_DATA_SIZE);
@@ -889,9 +892,10 @@ private:
   DramSim::Config dram_config_;
   DramMemoryAdapter<MemoryResponse> memory_;
 #if VX_CFG_L3_SECTOR_SIZE > VX_CFG_PLATFORM_MEMORY_DATA_SIZE
+  static constexpr uint32_t split_sources = sizeof(Device::mem_split_rsp_fire) / sizeof(Device::mem_split_rsp_fire[0]);
   SplitReadResponses<MemoryResponse> split_reads_{VX_CFG_PLATFORM_MEMORY_DATA_SIZE, VX_CFG_L3_SECTOR_SIZE,
-                                                 VX_CFG_L3_MEM_PORTS, VX_CFG_PLATFORM_MEMORY_NUM_BANKS};
-  std::array<bool, VX_CFG_L3_MEM_PORTS> split_delivered_;
+                                                 split_sources, VX_CFG_PLATFORM_MEMORY_NUM_BANKS};
+  std::array<bool, split_sources> split_delivered_;
 #endif
 #endif
 
