@@ -11,7 +11,7 @@
     "VX_CFG_L2_NUM_WAYS": 20,
     "VX_CFG_L2_MSHR_SIZE": 256,
     "VX_CFG_NOC_GROUP_SIZE": 16,
-    "VX_CFG_NOC_UPLINK_PORTS": 32
+    "VX_CFG_NOC_UPLINK_PORTS": 16
   },
   "platform": {
     "VX_CFG_PLATFORM_MEMORY_NUM_BANKS": 32,
@@ -33,6 +33,6 @@
     "PLATFORM_MEMORY_PEAK_BW": "Inferred nominal 1.6 TB/s from two stacks, 16 64-bit channels per stack and 6250 MT/s per pin as inherited from h200s. The achieved reference at 96.5% of nominal is 48 GB/s per modeled SM versus about 35 GB/s on the part.",
     "PLATFORM_MEMORY_LATENCY": "Inferred 174-cycle fixed DRAM contribution from the measured DRAM and L2 hit latency gap.",
     "reference": "Derived configuration references: 32 modeled SMs times 128 lanes, and the two-stack nominal bandwidth. Measured near targets: 290 cycles for L2 hits and 546 cycles for DRAM. The modeled ratios differ from the full 132-SM part.",
-    "NOC_UPLINK_PORTS": "Modeling choice: 32 lanes to reduce head-of-line blocking."
+    "NOC_UPLINK_PORTS": "Our choice: 16 lanes per group, a line (64 B) per clock each, so 1,024 B per clock (about 2.0 TB/s) per group. The part's lane count is not known; its measured per-GPC ceiling is about 1.28 TB/s. With 16 SMs in a group the uplink is narrower than what the SMs can draw, so placement matters."
   }
 }
