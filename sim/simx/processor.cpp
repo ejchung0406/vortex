@@ -45,7 +45,8 @@ ProcessorImpl::ProcessorImpl()
   SimPlatform::instance().set_num_workers(SIMX_NUM_WORKERS);
   SimPlatform::instance().set_quantum(SIMX_QUANTUM_CYCLES);
 
-	assert(VX_CFG_PLATFORM_MEMORY_DATA_SIZE == VX_CFG_MEM_BLOCK_SIZE);
+  static_assert(VX_CFG_PLATFORM_MEMORY_DATA_SIZE >= VX_CFG_MEM_BLOCK_SIZE,
+                "SimX needs a platform beat wide enough for one memory block");
 
   static_assert(!VX_CFG_L2_SLICE_BIND || (VX_CFG_NUM_CLUSTERS == 1 && VX_CFG_L2_ENABLED && !VX_CFG_L3_ENABLED),
                 "slice binding requires a single cluster with L2 as the LLC");
@@ -74,11 +75,9 @@ ProcessorImpl::ProcessorImpl()
 
   // create memory simulator; with the CP writing into the last-level cache,
   // the memory side carries a transfer's fills across the launch reset
-  auto dram_config = DramSim::platform_config();
-  dram_config.block_size = VX_CFG_MEM_BLOCK_SIZE;
   {
     SimPlatform::LaunchKeepScope keep(CP_ON_L2 != 0 || CP_ON_L3 != 0);
-    memsim_ = Memory::Create("dram", Memory::Config{VX_CFG_L3_MEM_PORTS, dram_config});
+    memsim_ = Memory::Create("dram", Memory::Config{VX_CFG_L3_MEM_PORTS, DramSim::platform_config()});
   }
 
   char sname[100];

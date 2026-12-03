@@ -28,11 +28,26 @@ tests:
       - sim/simx/mem/cache.h
       - sim/simx/mem/cache_cluster.cpp
       - sim/simx/mem/noc.h
+      - sim/simx/mem/stream_xbar.h
       - sim/simx/regslice.h
       - sim/simx/socket.cpp
       - sim/simx/types.h
       - tests/unittest/cache_simx.mk
       - tests/unittest/cache_queues
+  - id: dram-memory-adapter
+    via: script
+    run: "make -C tests/unittest/mem_adapter run"
+    touches:
+      - sim/common/dram_memory_adapter.h
+      - sim/common/dram_sim.cpp
+      - sim/common/dram_sim.h
+      - sim/rtlsim/processor.cpp
+      - sim/rtlsim/rtlsim_shim.sv
+      - sim/rtlsim/split_read_responses.h
+      - sim/simx/mem/memory.cpp
+      - sim/simx/mem/stream_xbar.h
+      - sim/simx/processor.cpp
+      - tests/unittest/mem_adapter
   - id: dcache-client-slots
     via: script
     run: "make -C tests/unittest/dcache_client_slots run"
