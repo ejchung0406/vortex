@@ -1,14 +1,10 @@
 # Upstream PR candidates
 
-Things found on the fork (`feature/dxa-borrowing`) that could go to upstream
-Vortex, one PR per topic, once each is verified. Nothing here has been sent.
-Numbers are SimX unless noted; `h200s` is one sixth of an H200 (22 SMs, one
-HBM3e stack, 800 GB/s). Last updated 2026-11-25 (items 66-71).
+Findings from the Vortex fork `feature/dxa-borrowing`, checked through `48a009afb` on 2026-12-03. [Items 72–77](#merged-since-2026-11-26) record six fixes merged into the fork. Numbers are SimX unless labelled otherwise. The `h200s` study profile models 22 SMs and one 800 GB/s HBM3e stack.
 
-Status words: **idea** (not implemented), **experimental** (works in a throwaway
-copy, behind build macros), **on fork** (committed on the fork branch),
-**verified** (measured against its acceptance test), **ready** (clean code,
-reviewed, both simulators).
+## Earlier candidates and measurements
+
+The table indexes the first 50 findings. Its status and next-step columns record the assessment at the time. Items 51–71 below continue the dated record through 2026-11-25. Earlier measurements use the revision and settings shown at the time. Items 10, 23 and 71 identify settings removed from the fork. “On fork” denotes a local implementation and “verified” denotes a measured acceptance test. Neither status establishes upstream acceptance.
 
 | # | Topic | Kind | Status | Left before sending |
 |---|---|---|---|---|
@@ -21,20 +17,20 @@ reviewed, both simulators).
 | 7 | Smaller findings | notes | see below | |
 | 8 | **DXA workers per SM scale with the number of SMs simulated** (1 at 1-15 cores, 2 at 16-23, 16 at 132) | **bug** (config + stale doc) | found; profile works around it; `VX_CFG_DXA_MEM_PORTS` has no reader | report; pick the per-SM count |
 | 9 | **SimX dcache returns a younger store's data to an older load** | **bug** (wrong results) | fixed on fork dab77b7f2 + 51a4cce00, test `war_order`, reviewed twice; rtlsim passes it (16x16 write-back: 1,296,287 vs SimX 1,295,606) | h200s-size rtlsim still running; CI case added locally (0c75a1dcd) |
-| 10 | **SimX dcache replays a forwarded fill on a full response queue; RTL holds** | **bug** (SimX/RTL divergence, timing) | fixed on fork cbc696a98 behind a knob, on in `h200s`; rtlsim 20,570 vs SimX 20,266 / 25,824 | make it the default |
+| 10 | A forwarded D-cache fill was replayed when the response queue filled | SimX timing | Fixed. Since 2026-11-27 SimX holds the fill until the queue accepts it, as in RTL (item 76). | |
 | 11 | **Runtime: device address can alias a CP host region** | **bug** (crash or silent corruption) | fixed on fork b974a9e98 (simx), 51a4cce00 (rtlsim) | foldsim, firesim |
 | 12 | **DXA memory tag too narrow for more in-flight slots** | **bug** (RTL does not elaborate) | fixed on fork 348263623, rtlsim builds and passes | review |
 | 13 | **rtlsim stopped at time 0 on H100-shaped profiles with WGMMA** | **bug** (RTL/profile mismatch) | fixed on fork 86143baa1; 32 threads / 16 banks and the h200s shape pass on rtlsim | review |
 | 14 | wgmma throughput: one shared B buffer puts the four tensor blocks in lockstep | performance | SimX patch `wgmma_tbuf.patch` (340 -> 1,326..2,989); not on fork | set aside: 17 reaches the part's rate without more ports |
 | 15 | FIFO L2 makes disjoint SMs slow each other | calibration | pseudo-LRU set in `h200s` (9c27e289a) | propose as a default? |
 | 16 | L1 dcache and shared memory both at full size (484 KB vs the part's 256 KB pool) | profile accuracy | found, in every profile from Volta on | decide the split |
-| 17 | Tensor-memory engine: B fetched two blocks ahead, A read by bank rows | performance (design change) | on fork, RTL + SimX (93a8adad4, 055e5d12d, merge 303d10c29), on in `h200s`: 1,787 -> 3,684 FLOPs/clock/SM (part 3,786); rtlsim/SimX within 1% | the upstream TMEM branch must land first; logic depth and area not measured |
+| 17 | Tensor-memory engine: B fetched two blocks ahead, A read by bank rows | performance (design change) | on fork, RTL + SimX (93a8adad4, 055e5d12d, merge 303d10c29), on in `h200s`: 1,787 -> 3,684 FLOPs/clock/SM (H200 4,096 at the measured clock, M2); rtlsim/SimX within 1% | the upstream TMEM branch must land first; logic depth and area not measured |
 | 18 | A barrier waited for the whole core's LSU to drain | design property, performance | on fork, RTL + SimX (9215d3f88, caa4fcd4d, merge 7658376d9); scope-1 review fixes and parity cases (VM, link, back-pressured bank, sparse WGMMA) merged 18deea5da; on in `h200s`: load-staged decode 15.08 -> 21.06 GB/s per SM (21.03 after the fixes, x1.40), no two-state rate | logic depth; sliced dcache crossbar and shared-dcache arbiter documented, not covered |
 | 19 | New kernels on the tensor-memory engine (`gemm_tmem`, `gemm_tmem_decode`) | tests | patch `gemm_tmem.patch`; 3,334 FLOPs/clock and 82 GB/s per SM | put on the fork after 22 and 24 |
 | 20 | DXA and shared-memory port against the real part | calibration | merged into 24 and 27 | |
 | 21 | What the real H200 measurements changed (per-SM ingest ~210 GB/s, GPC limit 1.28 TB/s, co-residency starves) | study direction | measured; `tpc-placement-and-borrowing.md` | not an upstream item |
 | 22 | **A lone warp executes one instruction per ~11 cycles** (stalled until decode at every instruction) | design (since 2021), performance | measured: H200 one warp up to ~1 instr/cycle, Vortex 11.75 cycles/instr (RTL = SimX on 52 cases); pipelined sequential fetch `VX_CFG_FETCH_INFLIGHT` in RTL + SimX on `feature/warp-rate` (4c0cf2c81): one warp 11.81 -> 3.84, rtlsim = SimX on 49 of 52 rows, the rest within 0.05%; now on the work branch and set in `h200s` (see "Update to 22", 2026-11-22) | logic depth; next limits are items 39 and 40 |
-| 23 | **SimX's L2 replays a forwarded fill on a full response queue; RTL holds** | bug (SimX/RTL divergence, timing) | knob on fork (462002754), default off; SimX with hold off is closer to rtlsim (2 cores 20,860 vs 20,864 off / 21,137 on), so not set in `h200s` | explain why hold=1 is further from rtlsim |
+| 23 | L2 also replayed a forwarded fill under backpressure | SimX timing | Fixed. Since 2026-11-27 SimX holds the fill until the queue accepts it, as in RTL (item 76). | |
 | 24 | DXA against the real part's copy curves (16 points) | calibration (design changes) | SimX knobs in `dxa_lmem_calib.patch`: 13 of 16 points within 10%; not on fork | redo after 22; RTL |
 | 25 | The megapage heap leaves the first 2 MB on 4 KB pages | runtime behaviour | found; test-side workaround | decide whether to change the mapping |
 | 26 | **SimX routed a tile-buffer word by comparing descriptor bases** | **bug** (abort) | fixed on fork 0c1054236 | review |
@@ -65,7 +61,7 @@ reviewed, both simulators).
 | – | DXA copy on 4 cores: SimX 19,874 vs rtlsim 18,321 cycles (8.5%) | unexplained divergence | noted under 23 | find the cause |
 | – | Plain-load calibration: L1 input limit (~139 GB/s per SM), candidate `VX_CFG_DCACHE_READ_MERGE_LINE` | calibration (not adopted) | SimX only, `ld_calib.patch` | keep as a candidate until item 22 lands |
 | M1 | cuBLAS 13.4 returns NaN or wrong values for BF16 GEMMs under an MPS active-thread percentage | real-GPU measurement hazard, not a Vortex item | measured (`h200-go-nogo.md` §3) | none: MPS-percentage results invalid, TPC masks used |
-| M2 | The tensor-core roof per actual SM clock is 4,096 FLOPs; "3,786 per clock" used the wrong clock | real-GPU measurement, not a Vortex item | measured (`h200-wgmma-width.md`) | items 14, 17, 19 still quote 3,786 (the `h200s` profile text was reworded 2026-11-25) |
+| M2 | The tensor-core roof per actual SM clock is 4,096 FLOPs; "3,786 per clock" used the wrong clock | real-GPU measurement, not a Vortex item | measured (`h200-wgmma-width.md`) | items 14, 17 and 19 preserve the historical comparison. The `h200s` description was corrected on 2026-11-25 |
 
 Issue texts in English for 9, 10, 11: `upstream-issue-drafts.md`. Upstream `master` checked at ccf811e11 (2026-11-20): the affected files are unchanged there.
 
@@ -92,8 +88,7 @@ bandwidth once many SMs read at once (33 SMs streaming on a quarter H200:
 Without mixing, all streams land on one channel at a time (11-SM stream
 425 -> 200 GB/s); mixing channel and bank separately used half the banks; a
 joint mix (`(unit ^ hash(upper bits)) & mask`, a bijection per block) uses all
-of them. The 1 KB unit comes from someone's reading of the GPU's driver, not
-from a document (Accel-Sim uses 256 B): call it a calibrated value.
+of them. The 1 KB granule was a study assumption based on an interpretation of the GPU driver. The hardware granule was unverified. Accel-Sim uses 256 B.
 
 **22-SM stream, window 256, 32 banks, GB/s (peak 800; a real H200 reaches 90%).**
 
@@ -103,7 +98,7 @@ from a document (Accel-Sim uses 256 B): call it a calibrated value.
 | 256 B + joint mix | 643 | 706 |
 | 1 KB + joint mix | 408 | 708 |
 
-Final profile: stream 714-734 GB/s and DXA copy 728 GB/s at 22 SMs.
+With that profile, the 22-SM stream reached 714–734 GB/s and the DXA copy reached 728 GB/s. The real-H200 90% figure above used the full chip.
 
 **Not settled.** Row timings (tRCD, tRP, tRAS, tRC, tRRD, tFAW) are vendor
 values, blank in the standard; the model uses 14/14/33/47/4/15 ns and the
@@ -152,7 +147,7 @@ window after the first generation of CTAs).
 
 | | 1 SM | 11 | 22 | Real H200 |
 |---|---|---|---|---|
-| loads | 15.9 | 15.0 | 14.2 | FP16 cuBLAS 16-20 |
+| loads | 15.9 | 15.0 | 14.2 | FP16 cuBLAS 16–20 (all SMs) |
 | DXA depth 1 | 26.3 | 25.6 | 18.6 | |
 | DXA depth 4 | 27.9 | 29.0 | 22.7 | FP8 TMA 29-35 (half the SMs), 19-21 (all) |
 
@@ -249,18 +244,18 @@ Wrong: it has been per SM since July. Check the instantiation, not the comment.
 - **Symptom**: `gemm_block` with 16 tiles (M=256), DXA staging: 1-30 of 262,144 outputs off by 1-3%, different ones as the code layout changes. Errors under the host check's 1% tolerance pass silently.
 - **Cause** (`sim/simx/mem/cache.cpp`): a store that hits skips the MSHR chain at admission and is ordered only by an MSHR lookup at the pipe exit. An older same-word load that has left the chain for replay is invisible there, so the store merges first and the replayed load returns its data. Write-back caches have the same hole.
 - **RTL**: orders at S0 (`creq_hit_order_hazard_st0`, `VX_cache_bank.sv:716-738`; `VX_cache_mshr.sv:524-538`). rtlsim passes `war_order` on the 16x16 write-back configuration (1,296,287 cycles; fixed SimX 1,295,606, 0.05% apart); the h200s-size rtlsim runs are still running.
-- **How it was found**: a shadow checker in the LSU that replays every stack store in program order and compares each load: 8 bad lanes in 49.7 M checks before, 0 after. Cycle-level trace of one event in the agent report (bank 1, line 0x1fefc2b40, cycles 4147016-4147241).
+- **How it was found**: a shadow checker in the LSU that replays every stack store in program order and compares each load: 8 bad lanes in 49.7 M checks before, 0 after. Cycle-level trace of one event in the agent report (bank 1, line 0x1fefc2b40, cycles 4,147,016–4,147,241).
 - **Fix**: decide at admission like the RTL. First attempt (dab77b7f2) deferred at the exit and opened a new hole (a younger load could miss the deferred store's bytes) — caught by independent review and confirmed by a directed test; reworked in 51a4cce00.
 - **Test** `tests/regression/war_order`: 30-point sweep, failures before / first fix / final: h200s 7 / 3 / 0; 16x16 write-back config 3 / 3 / 0. Does not fail on the default 4x4 config.
 - **Effect on results**: one-tile kernels unchanged to the cycle (1,079,840 / 677,085); the runs of this study did not hit the hazard (cycle counts identical before and after).
-- **Review follow-ups**: LR/SC reservation not invalidated by a write-through merge replay (cache.cpp ~1995); loads demote on any-word writes where the RTL is per word; `war_order` not in `ci/testcases`.
+- **Review follow-ups**: LR/SC reservation not invalidated by a write-through merge replay in `cache.cpp`; loads demote on any-word writes where the RTL is per word; `war_order` not in `ci/testcases`.
 
 ## 10. SimX dcache: forwarded fill replayed on a full response queue (bug, timing)
 - RTL holds the fill-forward head when the bank's 2-entry core-response queue is full (`VX_cache_bank.sv:1356-1360`); SimX replayed it through the bank.
 - rtlsim parity, `bwstream -n64 -b32`, h200s, 1 SM: rtlsim 20,570; SimX 25,824 (replay), 20,266 (hold).
 - Effect, plain-load streaming, block shape: 51 -> 77 GB/s (1 SM), 202 -> 301 (4), 539 -> 730 (11 SMs, 91% of the memory peak; a real H200 fills 90% with half its SMs). GEMM and DXA copy unchanged.
 - Found while chasing why 4 dcache banks seemed to limit an SM; two earlier explanations (bank count, 128 B bank visit) were wrong, and the "87 / 105 / 109 GB/s" figures were a measurement artifact (differencing two run lengths).
-- Fork: `VX_CFG_DCACHE_FWD_HOLD` (default 0), on in `h200s`. SimX now also models `VX_CFG_DCACHE_CRSQ_SIZE`.
+- The 2026-11-20 experiment (`cbc696a98`) used `VX_CFG_DCACHE_FWD_HOLD` to compare replay and hold. The fork removed the switch on 2026-11-27 when SimX began holding the fill until the response queue accepts it (item 76).
 
 ## 11. Runtime: device address aliases a command-processor host region (bug, crash or silent corruption)
 - `sw/runtime/simx/vortex.cpp`: the CP address of a host region is the raw pointer, and the dram hooks route by "address inside a registered region", checking only the start. A device address can equal a heap pointer.
@@ -274,10 +269,10 @@ Wrong: it has been per SM since July. Check the instantiation, not the comment.
 - `VX_tcu_bbuf.sv:100` asserts LMEM banks == B block words (32 at 32 threads); h100/h200 profiles set `VX_CFG_LMEM_NUM_BANKS=16` (8 B banks, the part's 32 x 4 B). SimX has no such check and keeps the whole physical row. Any rtlsim run with WGMMA on these profiles fails.
 
 ## 14. wgmma throughput (performance)
-- Target: 989.5 TFLOPS / 132 SMs / 1.98 GHz = 3,786 FLOPs per clock per SM. wmma roof 2,048 (measured 1,923); wgmma with FEDP2K 340.
+- The initial comparison divided 989.5 TFLOPS by 132 SMs and 1.98 GHz to get 3,786 FLOPs/clock/SM. Measurement M2 later established 4,096 per actual tensor-active SM clock. WMMA had a 2,048 roof and measured 1,923. WGMMA with FEDP2K measured about 340.
 - Time per warpgroup multiply at 16 CTAs: 132 cycles, of which compute 16, A fetch 11, B fetch 19, CTA lockstep 41, block empty 45.
 - Causes: one shared CTA-keyed B buffer (`VX_tcu_tbuf.sv`, `VX_tcu_lockstep.sv`), no prefetch, one 128 B/cycle port.
-- Patch: per-block two-slot B buffer with prefetch (`VX_CFG_TCU_BBUF_ROWS`) and `VX_CFG_TCU_TBUF_PORTS`. FLOPs/cycle, N=16 / N=64 tile: 1 port 948 / 1,326; 2 ports 1,513 / 2,384; 4 ports 1,988 / 2,989.
+- Patch: per-block two-slot B buffer with prefetch (`VX_CFG_TCU_BBUF_ROWS`) and `VX_CFG_TCU_TBUF_PORTS`. At tile widths N=16 / N=64, the original design measured 341 / 328 FLOPs/cycle. With prefetch, 1 port measured 948 / 1,326; 2 ports 1,513 / 2,384; 4 ports 1,988 / 2,989.
 - Operand bytes per clock for 4,096 FLOPs: 320 (64x16), 128 (64x64), 80 (Hopper m64n256k16); Vortex stops at N=64 (accumulators in 32 FP registers).
 - `sgemm_tcu_wg` is not sped up (bound by staging).
 
@@ -291,7 +286,7 @@ Wrong: it has been per SM since July. Check the instantiation, not the comment.
 
 ## 17. Tensor memory engine: deeper B prefetch, A by bank rows (performance, design change)
 - **Base**: `upstream/feature/tmem-dataflow` (three commits, 2026-11-15/16, not on `master`): a per-core tensor memory in the style of Blackwell's `tcgen05`. Accumulators live in tensor memory, so a tile can be N = 512 wide where FP registers stop at 64; one `tc.mma` uses all four blocks. wmma, the DXA and `gemm_block` run cycle-identical in a TMEM build; wgmma is excluded from it.
-- **As is** (h200s, FEDP2K, one 128 B/cycle tile-buffer port, test `tmem_roof`): 976 / 1,296 / 1,587 / 1,789 FLOPs per clock per SM at N = 64 / 128 / 256 / 512, against a 4,096 roof and the part's 3,786. The port carries 34 B/clock, so it is not the limit.
+- **As is** (h200s, FEDP2K, one 128 B/cycle tile-buffer port, test `tmem_roof`): 976 / 1,296 / 1,587 / 1,789 FLOPs per clock per SM at N = 64 / 128 / 256 / 512, against a 4,096 engine roof. The initial H200 comparison used 3,786. M2 measures 4,096 at the tensor-active SM clock. The port carries 34 B/clock, so it is not the limit.
 - **Cause**: a B block serves 2 compute cycles; the engine fetches one block ahead and a fetch takes 4 cycles, so the walk computes 2 cycles in every 4. A is read one row per request (64 reads per op where 16 bank rows carry the same bytes). Both are in the branch's RTL too (`VX_tcu_bbuf.sv` `pf_en`, `VX_tcu_abuf.sv`), read not run; whether the RTL turnaround is 3 or 4 cycles is not settled.
 - **Change** (SimX only so far, both default to the branch's behaviour and keep its cycle counts): `VX_CFG_TCU_TMEM_B_AHEAD` (2: fetch two blocks ahead; +128 B of buffer, 256 -> 384 B) and `VX_CFG_TCU_TMEM_A_BANKROW`.
 
@@ -310,7 +305,7 @@ Wrong: it has been per SM since July. Check the instantiation, not the comment.
 - **What**: `VX_wctl_unit.sv:185` holds a barrier at execute until every LSU block of the core is empty and the MMU idle (`bar_drain = is_bar && !((&lsu_sched_empty) && mmu_empty)`); SimX does the same (`sfu_unit.cpp`, `core_->lsu_drained()`). So a CTA's barrier waits for the outstanding loads of every other CTA on the SM, and the single SFU block is blocked behind it (the CSR read after each barrier as well). CUDA's `bar.sync` only orders the CTA's own shared-memory writes.
 - **Effect**: with several CTAs per SM staging by loads, barriers release only at core-wide drain moments. If all CTAs start together they lock into step (262K cycles per walk); once staggered, some CTA nearly always has a miss outstanding and every barrier waits longer (about 300K). Runs switch between the two on their own: this was the unexplained "0.86" co-run loss. Per-warp work is the same in both states; all extra time is at barriers and in the SFU queue (+1,753 warp-cycles per chunk).
 - **Which is honest**: random or staggered CTA starts always end slow. The decode baseline measured with all 16 CTAs launched together (15.9 GB/s per SM) is the lockstep figure; staggered it is 14.8.
-- **Experiment** (`VX_BAR_DRAIN=warp` in SimX: a barrier waits for its own warp's requests only; results still pass): load-mode memory role 6.5-7.8 -> 11.6 B/cycle (x1.49 lockstep, x1.72 staggered), no state switching, decode baseline 22.5 GB/s per SM, co-run/solo 0.99. A real H200 does 16-20 GB/s per SM with FP16 cuBLAS, so this would overshoot the load-mode calibration.
+- **Experiment** (`VX_BAR_DRAIN=warp` in SimX: a barrier waits for its own warp's requests only; results still pass): load-mode memory role 6.5-7.8 -> 11.6 B/cycle (x1.49 lockstep, x1.72 staggered), no state switching, decode baseline 22.5 GB/s per SM, co-run/solo 0.99. The experimental rate exceeded the measured H200 FP16 cuBLAS range of 16–20 GB/s per SM with all SMs active (about 52 with 8–14 SMs).
 - **DXA mode is not affected** (one warp issues copies ahead; no per-warp load phase).
 - **Status**: instrumentation and the experiment switch in `notes/bwco_instrumentation.patch`; nothing on the fork. A fix is a hardware change in RTL and SimX together; its timing cost is not measured.
 
@@ -321,14 +316,15 @@ Wrong: it has been per SM since July. Check the instantiation, not the comment.
 - `h200s` now sets barrier scope 1, FEDP2K, tensor memory (1,024 columns), B ahead 2, A bank-row (dc9fdeef4).
 
 ## 19. New kernels on the tensor-memory engine (tests, not on the fork yet; `notes/gemm_tmem.patch`)
-- `gemm_tmem` (compute-bound, M large, weights reused): 3,608 FLOPs per clock per SM over the multiply phase, 3,334 over the kernel (part: 3,786); holds at 1/2/4 SMs; DRAM traffic 0.6% of an SM's fair share with reuse. Needs weights and activations packed by K step (2,557 with plain layouts).
+- `gemm_tmem` (compute-bound, M large, weights reused): 3,608 FLOPs per clock per SM over the multiply phase, 3,334 over the kernel (initial H200 estimate 3,786, measured 4,096 in M2); holds at 1/2/4 SMs; DRAM traffic 0.6% of an SM's fair share with reuse. Needs weights and activations packed by K step (2,557 with plain layouts).
 - `gemm_tmem_decode` (memory-bound, M = 4/16/64, each weight byte read once): 82 GB/s per SM (gemm_block: 26-28; real decode on few SMs: 88-104). Bound by the shared-memory DMA port: one client per cycle, and a DXA worker writes one 64 B line per beat. Scaling 82 / 153 / 266 / 595 / 729 GB/s at 1 / 2 / 4 / 11 / 22 SMs (memory saturates between 10 and 22 SMs).
 
 ## 20. DXA and shared-memory port against the real part (calibration, in progress)
 - Real H200, one SM: TMA 16 KB x 1/2/4/8 = 30/57/104/142 GB/s; 32 KB x 1/2/3/6 = 52/99/142/208; ceiling 210-219. Shared memory: reads 253, TMA writes 215, staged 157-170. Vortex: DXA copy tops out at 101-111 (one 64 B/clock gmem port), and the LMEM DMA port is exclusive between DXA writes and tile-buffer reads. Experiments running (ports, 128 B write beats, port arbitration, per-transfer cost).
 
 ## 21. What the real H200 measurements changed (study direction, not an upstream item)
-- One SM alone reaches ~210 GB/s; the "100 GB/s per SM" was 4 x 16 KB in flight. Software borrowing through thread-block clusters works but adds nothing. A GPC returns at most ~1.28 TB/s (about 6 SMs); spreading memory-bound SMs over the 8 GPCs gives 2.4x over packing; MPS appears to pack. Co-residency starves the memory job (0.6-22%). See `tpc-placement-and-borrowing.md`, `noc-and-design-space.md`.
+- On 2026-11-21 one H200 SM reached about 210 GB/s. The earlier 100 GB/s result had four 16 KB transfers in flight. Software borrowing through thread-block clusters added no bandwidth. A GPC returned at most about 1.28 TB/s (roughly six SMs). Spreading 16 memory-bound SMs over eight GPCs gave 2.4× the packed bandwidth. The MPS results suggested packed placement.
+- On the same 16 SMs in one GPC, a compute kernel launched first at instruction-level parallelism 4 with 8–32 FMA warps per SM. Across six memory-kernel variants, the memory job kept 0.6–6.7% of its solo rate and the compute job kept 98.5–100%. The earlier 0.6–22% range also came from synthetic FMA competition. In a separate cuBLAS GEMM co-run with 132 memory blocks, the memory job retained 63–78% of solo throughput and the GEMM retained 25%. [Placement and co-residency measurements, section C](tpc-placement-and-borrowing.md)
 
 ## Added 2026-11-21 afternoon (items 22-27)
 
@@ -342,7 +338,7 @@ Wrong: it has been per SM since July. Check the instantiation, not the comment.
 - In progress: per-warp instruction rate measured on a real H200, a stage-by-stage budget in Vortex, and a SimX prototype (keep fetching past instructions that are not control flow or mask changes; knob, default off). Unrolling the issuing loop is a kernel-side workaround (75 -> 100 B/clock on one case), not a fix.
 
 ### 23. SimX's L2 replays a forwarded fill on a full response queue; the RTL holds (as item 10, for the L2)
-- Same `VX_cache_bank`; SimX wired the hold only for the dcache. Knob `VX_CFG_L2_FWD_HOLD` (default 0), and `VX_CFG_L2_CRSQ_SIZE` now reaches the model. h200s: 11-SM stream 133,189 -> 130,691 cycles; decode GEMM 653,498 -> 635,151; with the DXA calibration set a deep copy point went 73.6 -> 85.3 B/clock. rtlsim parity not shown: the small multi-core runs never filled the queue.
+- Same `VX_cache_bank`; SimX wired the hold only for the dcache. The 2026-11-21 experiment (`462002754`) exposed the choice as `VX_CFG_L2_FWD_HOLD` and passed `VX_CFG_L2_CRSQ_SIZE` to the model. On 2026-11-27 the fork removed the switch because the RTL holds the forwarded fill until it can deliver a response (item 76). h200s: 11-SM stream 133,189 -> 130,691 cycles; decode GEMM 653,498 -> 635,151; with the DXA calibration set a deep copy point went 73.6 -> 85.3 B/clock. rtlsim parity not shown: the small multi-core runs never filled the queue.
 - Seen on the way: `bwstream_dxa` on 4 cores (16x16, L2) takes 19,874 cycles in SimX and 18,321 on rtlsim (8.5% apart; 2 cores 3.2%), with either setting. Not explained.
 
 ### 24. DXA against the real part's copy curves (calibration; SimX knobs in `notes/dxa_lmem_calib.patch`)
@@ -386,7 +382,7 @@ Wrong: it has been per SM since July. Check the instantiation, not the comment.
 - **RTL not written**; deferred until a research direction is chosen.
 
 ### Update to 23 (L2 forwarded-fill hold): parity result
-- The RTL holds structurally (same `VX_cache_bank`), but SimX with hold=0 is numerically closer to rtlsim: 2 cores rtlsim 20,860 vs SimX 20,864 (hold 0) / 21,137 (hold 1); 4 cores 10,575 vs 10,978 / 11,179. So the knob stays default off and is not set in `h200s`. Why hold=1 moves away from rtlsim is not explained.
+- The RTL holds structurally (same `VX_cache_bank`), but SimX with hold=0 is numerically closer to rtlsim: 2 cores rtlsim 20,860 vs SimX 20,864 (hold 0) / 21,137 (hold 1); 4 cores 10,575 vs 10,978 / 11,179. The profile kept the default off for this 2026-11-21 measurement. The comparison did not identify why the absolute cycle error increased with hold enabled.
 - Passing `VX_CFG_L2_CRSQ_SIZE` only armed an assert ("a deeper core-response queue is modeled under read merging only"; the L2 has no read merging). Fixed on `feature/bar-drain-fix` (4c5d609be: the queue takes `crsq_size` without read merging).
 
 ### 28. Debug builds fail on both drivers (bug, build)
@@ -431,7 +427,7 @@ Wrong: it has been per SM since July. Check the instantiation, not the comment.
 
 ### 35. upstream/master SimX does not build in a TCU configuration without WGMMA (bug, build)
 - With `VX_CFG_EXT_TCU_ENABLE` and without `VX_CFG_TCU_WGMMA_ENABLE`: `sim/simx/tcu/tcu_unit.cpp:1239: 'class vortex::TcuUnit::Impl' has no member named 'decode_descs'`. eaea0c79a (#488) calls `decode_descs()` from the unguarded `Impl::wgmma()` but defines it inside the `#ifdef VX_CFG_TCU_WGMMA_ENABLE` block (lines 760-1129). Upstream's own non-WGMMA SimX TCU cases (e.g. `sgemm_tcu-1`) fail with it. Source: `pr/notes/tests-gemm-block.md` (Dependencies), seen in `results/pr_gb_fork_s0`; reported by three agents.
-- Status: found, not fixed on any branch.
+- The 2026-11-21 report recorded the failing upstream configuration at `ccf811e11`. In a separate XLEN64 FP16 control with WGMMA enabled, one core, eight threads, four warps and M/N/K = 16/256/512, SimX `gemm_block -s0 / -s1` passed in 430,708 / 270,675 cycles. The 4×4 rtlsim control passed in 269,498 / 192,420 cycles. The same-shape 4×4 SimX control and XLEN32 were untested. These are different configurations.
 
 ### What reproduces on plain upstream/master (from the upstream-PR effort, `pr/notes/INDEX.md`, wound down 2026-11-21 19:20)
 The effort stopped on a change of priority: nothing was pushed, no PR or issue opened; 15 local branches `pr/*` off upstream/master ccf811e11, XLEN 64 only.
@@ -609,40 +605,42 @@ Sources: `open-threads.md` ("Update 2026-11-22"), `simx-perf.md` sections 8-15, 
 - Fixed on `feature/noc` (the timing kernels build into a second binary; the default `kernel.vxbin` is byte-identical again). The caveat stays for any test: a change in image size alone moves the cycle count.
 
 ### 49. Network model, steps 0-1: status (`feature/noc`, head ffb5f9b74, not merged)
-- Steps 0-1 (a socket's issue limit on read lines, the DXA engine's memory ports reaching the socket's, SM groups between the sockets and the L2, a launch core mask) are in RTL and SimX on the branch; review findings fixed; the `bwstream` default shift was item 48. Runs on ICE.
+- Steps 0-1 (a socket's issue limit on read lines, the DXA engine's memory ports reaching the socket's, SM groups between the sockets and the L2, a launch core mask) are in RTL and SimX on the branch; review findings fixed; the `bwstream` default shift was item 48.
 - **Open, lane-shape parity**: with ungated groups the RTL round trip is ~105 cycles against SimX's 87. Hypothesis, not verified: the L2 gets 8 banks instead of 16 with 4-lane groups.
 - **[2026-11-25] Superseded by item 65** (steps 0, 1 and 4 merged as 313246121). At the merged head the 15 catalog parity pairs are within 2.0% (`noc-fix.md`); whether this lane-shape round trip was re-measured is not recorded there.
 
 ### 50. SimX host-speed stack merged (a2341f5f7, 59 commits; pushed), and the sweep tool that counted empty logs as identical
 - **Identity**: cycle-identical to its base 811e78b15 in three build modes: 17 study cases (fresh trees, the profile applied to the whole build), the 310 CI cases as CI runs them, and the 310 with `--perf=1`.
-- **Speed** (`simx-perf.md` section 14; job perf_measure3 16000666; base and merged alternating 5 times on a shared node; median wall): 2.0-7.0x on the h200s cases, 1.2-1.4x on the default-configuration cases.
+- In the 2026-11-22 host-time comparison, the median speedup was 2.0–7.0× on the measured `h200s` cases and 1.2–1.4× on the default cases. Each row used five alternating before/after pairs on one node, except `gb22`, which had one pair. The last three rows use the default configuration. The 17th cycle comparison, `d_dogfood`, took 233,631 cycles on both revisions. Its `bar` subtest failed on both (item 47), and it has no row in the timing table. [Host timing measurements, section 14](simx-perf.md)
 
 | case | cycles | base wall s | merged wall s | speedup |
 |---|---|---|---|---|
-| bar1 | 154,182 | 6.5 | 3.2 | 2.03x |
-| bw1 | 107,249 | 8.5 | 3.7 | 2.30x |
-| bw4 | 109,307 | 45.8 | 19.9 | 2.30x |
-| bw11 | 132,106 | 233.4 | 80.1 | 2.91x |
-| bw22 | 259,697 | 670.8 | 217.9 | 3.08x |
-| dxa4 | 67,926 | 14.6 | 4.1 | 3.60x |
-| dxa11 | 38,916 | 20.9 | 5.7 | 3.66x |
-| dxa22 | 29,980 | 31.2 | 7.3 | 4.27x |
-| gb1 | 665,514 | 43.0 | 16.8 | 2.56x |
-| gb22 (one pair) | 1,002,693 | 3,293.1 | 835.9 | 3.94x |
-| gtd1 | 974,462 | 224.9 | 44.2 | 5.09x |
-| gtm1 | 613,318 | 177.4 | 31.2 | 5.69x |
-| roof1 | 132,608 | 21.5 | 3.1 | 6.95x |
-| d_sgemm | 792,351 | 2.4 | 1.9 | 1.24x |
-| d_sgemm4 | 1,453,274 | 18.2 | 14.5 | 1.26x |
-| d_tcu | 83,506 | 0.3 | 0.2 | 1.40x |
+| bar1 | 154,182 | 6.5 | 3.2 | 2.03× |
+| bw1 | 107,249 | 8.5 | 3.7 | 2.30× |
+| bw4 | 109,307 | 45.8 | 19.9 | 2.30× |
+| bw11 | 132,106 | 233.4 | 80.1 | 2.91× |
+| bw22 | 259,697 | 670.8 | 217.9 | 3.08× |
+| dxa4 | 67,926 | 14.6 | 4.1 | 3.60× |
+| dxa11 | 38,916 | 20.9 | 5.7 | 3.66× |
+| dxa22 | 29,980 | 31.2 | 7.3 | 4.27× |
+| gb1 | 665,514 | 43.0 | 16.8 | 2.56× |
+| gb22 (one pair) | 1,002,693 | 3,293.1 | 835.9 | 3.94× |
+| gtd1 | 974,462 | 224.9 | 44.2 | 5.09× |
+| gtm1 | 613,318 | 177.4 | 31.2 | 5.69× |
+| roof1 | 132,608 | 21.5 | 3.1 | 6.95× |
+| d_sgemm | 792,351 | 2.4 | 1.9 | 1.24× |
+| d_sgemm4 | 1,453,274 | 18.2 | 14.5 | 1.26× |
+| d_tcu | 83,506 | 0.3 | 0.2 | 1.40× |
 
 - **Corrected timing table**: the table above replaces the earlier ones (`simx-perf.md` sections 5 and 7), which were taken with a default-built runtime stub under an h200s simulator (item 37): identical within that mode, but not the mode the study numbers use.
 - **The sweep tool defect** (`perf/sweep/run.sh`, `simx-perf.md` section 11): rows were read with `IFS=$'\t' read`; tab is IFS whitespace, so a row with an empty CONFIGS field collapsed, the command was lost, `bash -c ""` returned 0 with an empty log, and the comparison counted two empty logs as identical. 45 of the 310 cases never ran; the stack was merged on a claim of "310 identical" that was really 265. After the fix and a rerun all 45 are identical; whole sweep: 310 identical, 289 with a cycle count, 301 PASSED (9 OpenCL host cases do not build on this cluster on either side). Rule adopted for every comparison: it must fail when nothing ran.
 - **Parked, not to be merged**: `perf/mt3` (multi-thread SimX: 425 of 425 runs cycle-identical, 3.5x at 22 SMs, ThreadSanitizer never ran) and `perf/build2`.
 
+## Added 2026-11-23 (items 51–56 and measurement notes M3–M4)
+
 ### 51. With fetch ahead, a warp is fetched past its full instruction buffer, and warps queue behind the slowest load (bug, performance; fix on `feature/fetch-credit`, in verification)
 - **Where**: `VX_warp_sched.sv` (credit `ibuf_size_r`, the "all buffers full" pick), `VX_scheduler.sv`, `VX_ibuffer.sv:38`; SimX `core.cpp`. With `VX_CFG_FETCH_INFLIGHT` > 1 "full" is `size >= IBUF_SIZE`, so a core whose buffers are all full stays in the all-full path and keeps picking; `decode_if.ready` is the picked warp's buffer and decode has no stage, so one warp waiting on a load blocks the front end.
-- **Evidence** (h200s, one SM, rtlsim on `rover`, RTL 602af5c84, `bwstream -u4 -b32`): depth 4 against depth 1, n=512 140,758 / 102,205 cycles, n=2048 548,386 / 395,381; fetch and buffer stalls 128% / 171% of cycles at depth 4, 4% / 2% at depth 1. SimX at the same points: 126,128 / 104,270 and 419,474 / 405,204, so the two models also disagree by 10-24% at depth 4.
+- **Evidence** (h200s, one SM, rtlsim, RTL 602af5c84, `bwstream -u4 -b32`): depth 4 against depth 1, n=512 140,758 / 102,205 cycles, n=2048 548,386 / 395,381; fetch and buffer stalls 128% / 171% of cycles at depth 4, 4% / 2% at depth 1. SimX at the same points: 126,128 / 104,270 and 419,474 / 405,204, so the two models also disagree by 10-24% at depth 4.
 - **Fix** (approved 2026-11-22; no new knob): with fetch ahead a warp is picked only while its credit is below the buffer size; the all-full path is gone; depth 1 is unchanged. SimX with the fix: n=512 104,279, n=2048 406,539; `fetch_squash` 10,018, `warp_rate` 113,382, `tmem_roof` 62,075, `sgemm` 792,837 unchanged. The RTL runs with the fix are not finished; not merged.
 - **RTL confirmed and merged** (5f855c2ae): depth 4 with the fix, rtlsim / SimX: n=512 102,481 / 104,279, n=2048 395,176 / 406,539.
 - **Not explained by it**: item 56 (see 58) and the decode kernel (closed by item 60).
@@ -672,11 +670,11 @@ Sources: `open-threads.md` ("Update 2026-11-22"), `simx-perf.md` sections 8-15, 
 
 ### 58. Item 56 renamed: not the barrier, the memory phases between barriers (SimX/RTL divergence, timing; open)
 - With the neighbours' work made equal (Codex, source 602af5c84, h200s): 33,148 cycles in rtlsim, 25,395 in SimX. Median cycles per phase, rtlsim / SimX: global loads then shared-memory stores 6,212 / 3,705; first barrier 832 / 802; shared-memory reads 4,836 / 2,387; second barrier 146 / 194. The barrier brackets agree.
-- Still present on the current head (ccd8d3974): `smprobe -i20 -d5000`, rtlsim / SimX: `-k2 -n2` 39,238 / 45,984, `-k0 -n2` 45,597 / 61,399; the control `-k2 -n1` 37,950 / 40,787 (item 59 is in it). Neighbour loads per cycle 5.4 / 7.4.
+- The gap was still present at the 2026-11-23 revision (`ccd8d3974`): `smprobe -i20 -d5000`, rtlsim / SimX: `-k2 -n2` 39,238 / 45,984, `-k0 -n2` 45,597 / 61,399; the control `-k2 -n1` 37,950 / 40,787 (item 59 is in it). Neighbour loads per cycle 5.4 / 7.4.
 - `lmem_rw_order -w64` at h200s shows the same sign and size (16,434 / 18,579 without `LMEM_RD_ROW`, 14,370 / 16,407 with), and agrees within 1.4% without the profile.
 
 ### 59. SimX gains less than the RTL from the 64-byte dcache word on two channels (SimX/RTL divergence, timing; open)
-- `VX_CFG_DCACHE_CHANNELS` (merged 8f0fcea63): a 64-byte word with two channels per LSU block; with one channel a block whose lanes touch two words needs two rounds (`gemm_block` +18%, `war_order` +23%). Beacon: the second channel costs +7.9k LUT / +13.9k FF on a two-core build; a 64-byte AMO unit is 15k LUT per bank against 3.3k (open: narrow it).
+- `VX_CFG_DCACHE_CHANNELS` (merged 8f0fcea63): a 64-byte word with two channels per LSU block; with one channel a block whose lanes touch two words needs two rounds (`gemm_block` +18%, `war_order` +23%). On 2026-11-23, Beacon compared one and two channels on an XLEN64 two-core, eight-thread build, holding the 64-byte bank count at one. The second channel added about 7,900 LUTs and 13,900 FFs. The AMO unit used about 15,000 LUTs per bank at 64 bytes and 3,300 at 32 bytes. These area estimates prompted a proposal to narrow the AMO unit.
 - h200s `ldstream` lean, rtlsim / SimX: old shape (word 32, no response queue) 252,467 / 245,673; profile shape (word 64, 2 channels, `DCACHE_CRSQ_SIZE` 16) 168,615 / 182,466. The RTL gains 33%, SimX 26%. The small parity case agrees (23,624 / 23,611). Task written: `codex-tasks/dcache-ch2-gap.txt`.
 - With the response queue `war_order` closes: 321,222 / 321,423 (329,894 / 343,220 without).
 
@@ -715,7 +713,7 @@ Sources: `open-threads.md` ("Update 2026-11-22"), `simx-perf.md` sections 8-15, 
 - Independent review (`noc-review-codex.md`): two F3 (standalone SimX could finish before dispatching a CTA; a valid default lane count aborted the SimX switch), six F2, two F1. Nine of ten fixed with a test each (`noc-fix.md`); open: logic depth and area.
 - Knobs off: h200s at 22 SMs identical in instructions and cycles on eight kernels. Knobs on: 14 of 17 SimX/rtlsim pairs within 2%; the three above 3% come from the two-DXA-port configuration with every NoC knob off (16,752 / 15,598, +7.4%), an open gap of the DXA engine, not of the NoC. The author's "+4.0% / -2.6%" had no rows behind them.
 - Next: rebase onto 00186b8b3 (`feature/noc3`), then merge.
-- **[2026-11-25] Status: merged.** `feature/noc3` (ecaa43a00, the 38 commits rebased onto 00186b8b3) merged as 313246121: steps 0, 1 and 4 (SM groups between the sockets and the L2, rate gates on a socket's read lines and on a group's returns, a launch core mask), every knob default off. Check on the rebased branch (`noc-fix.md`, "NoC3 rebase"): knobs off, `h200s` at 22 SMs identical in instructions and cycles on eight kernels and on 51 of 51 touched catalog legs; knobs on, the 15 catalog parity pairs pass, largest gap 2.0%; the replay rows at 3% or more are DXA rows (`P_dxp2` +7.4% with every NoC knob off, `P_dxgrp` +4.5%, `j_dxap` -4.0%). Two-core Beacon on rover: 26 levels with the knobs off and on; on, +0.74% LUT and +3.98% FF; the NoC switch is 15 levels, the request-side gates 9. One-SM `h200s` SimX at the merged head equals the values before it (`open-threads.md`, 2026-11-24 16:15). Open: synthesis timing and area, XRT integration; step 3 (partitions, fabric) is not built. Step 2 is item 68.
+- **[2026-11-25] Status: merged.** `feature/noc3` (ecaa43a00, the 38 commits rebased onto 00186b8b3) merged as 313246121: steps 0, 1 and 4 (SM groups between the sockets and the L2, rate gates on a socket's read lines and on a group's returns, a launch core mask), every knob default off. Check on the rebased branch (`noc-fix.md`, "NoC3 rebase"): knobs off, `h200s` at 22 SMs identical in instructions and cycles on eight kernels and on 51 of 51 touched catalog legs; knobs on, the 15 catalog parity pairs pass, largest gap 2.0%; the replay rows at 3% or more are DXA rows (`P_dxp2` +7.4% with every NoC knob off, `P_dxgrp` +4.5%, `j_dxap` -4.0%). Two-core Beacon: 26 levels with the knobs off and on; on, +0.74% LUT and +3.98% FF; the NoC switch is 15 levels, the request-side gates 9. One-SM `h200s` SimX at the merged head equals the values before it (`open-threads.md`, 2026-11-24 16:15). Open: synthesis timing and area, XRT integration. Step 2 is item 68. The fork subsequently removed the fitted gates and delays. Item 71 records the removal, the separate step 3 experiment and the 2026-12-03 change to the width of each `h200g2` group uplink (32 to 16 lanes).
 
 ## Added 2026-11-25 (items 66-71; status of 65; dated "superseded" lines on 39, 43, 44, 49, 60, 64, M2)
 Sources: `open-threads.md` (updates 2026-11-24 16:15 to 20:50), `tma-rate.md` (Stage 2a and the parity follow-up, 2026-11-24 14:45 to 23:32), `noc-step2.md` (all sections), `noc-fix.md` ("NoC3 rebase"), `dxa-port.md`, `tpc-placement-and-borrowing.md` C.1, `profiles/h200s.json` and `profiles/h200g2.json`, and the commit messages quoted by hash. Work branch local head 553ec0818 before this round's two commits; nothing pushed in this round. The status of 65 is in its own entry above.
@@ -733,7 +731,7 @@ Sources: `open-threads.md` (updates 2026-11-24 16:15 to 20:50), `tma-rate.md` (S
 - **The part's measurement behind it** (M4, `results_gpu/h200_smr_summary.txt`): a TMA stream moves the H200's shared-memory loads from 0.9998 to 0.977 warp-loads per clock, so loads and TMA writes together exceed one 128 B row per clock (0.977 x 128 + 76.08 ≈ 201 B), while TMA writes and stores share. Before the knob the model stopped every load pass while a DMA beat was at the banks (`VX_lmem_unit.sv` `pass_en = ~dma_valid`, `dxa-port.md`). That the part does it with a separate read port is an inference, not a measurement.
 - **SimX** (one SM, `h200s`, base 00186b8b3, `tma-rate.md` 15:09): `bwstream_dxa -d2` / `-d4` (16 KiB) 73.34 / 66.08 B/clock -> 81.60 / 71.62 with overlap -> 90.03 / 84.40 with overlap and LPC; 8 KiB `-d4` 74.28 -> 81.02 -> 88.24; `gemm_block` 513,734 -> 442,182 -> 439,399 cycles; decode multiply 58.94 -> 58.92 B/clock; the other ten points unchanged to the cycle. With the knob off all 16 points equal the base.
 - **rtlsim**: the four small parity cases with overlap on are within 0.263% (`lmem_dma_rd` 17,759 / 17,774; `dxa_rowmix` 1,559,339 / 1,558,640; `dxa_corun` 55,452 / 55,473; `lmem_rw_order` 1,516 / 1,520). Reduced HBM3E RTL (64 warps), LPC off -> on with overlap on: 32 tiles 78.11 -> 84.06 B/clock, 256 tiles 84.35 -> 90.47 (SimX 85.84 -> 90.51, 89.37 -> 94.90). At `h200s` size the pair opened the 13.4% gap of item 66. Reduced 32-tile copy before item 66's fix, gap by setting: neither knob 1.73%, LPC only 4.69%, overlap only 9.01%, both 7.13%.
-- **At the current head** (one-SM `h200s` SimX, lab-server points `hn_*` with both knobs on and `h7_*` with both off, read 2026-11-25; both include item 66's fix), on / off: `bwstream_dxa -d2` 337,648 / 436,070 cycles (86.95 / 67.33 B/clock), `-d4` 157,887 / 194,587 (79.70 / 64.66), `-n32 -d2` 45,248 / 55,624, `gemm_block` 443,681 / 521,456, `gemm_tmem_decode` 1,150,323 / 1,152,917. The other eleven points are equal in both: `fetch_squash` 10,017, `warp_rate` 113,380, `tmem_roof` 61,878, `bwstream` 394,065, `war_order` 320,317, `ldstream` lean 173,098, `ldstream` 314,406, `smem_rate` `-k14` / `-k13` / `-k22` 139,069 / 139,576 / 139,931, `lmem_access` 7,713,082. Item 66's fix took the knobs-on copy from 90.03 / 84.40 to 86.95 / 79.70 B/clock.
+- **2026-11-25 comparison.** One-SM `h200s` SimX, both knobs on at `553ec0818` (`hn_*`) and both off at `7c0813e3d` (`h7_*`). Both revisions include item 66’s fix. Results in on / off order: `bwstream_dxa -d2` 337,648 / 436,070 cycles (86.95 / 67.33 B/clock), `-d4` 157,887 / 194,587 (79.70 / 64.66), `-n32 -d2` 45,248 / 55,624, `gemm_block` 443,681 / 521,456, `gemm_tmem_decode` 1,150,323 / 1,152,917. The other eleven points are equal in both: `fetch_squash` 10,017, `warp_rate` 113,380, `tmem_roof` 61,878, `bwstream` 394,065, `war_order` 320,317, `ldstream` lean 173,098, `ldstream` 314,406, `smem_rate` `-k14` / `-k13` / `-k22` 139,069 / 139,576 / 139,931, `lmem_access` 7,713,082. Item 66's fix took the knobs-on copy from 90.03 / 84.40 to 86.95 / 79.70 B/clock.
 - **Beacon** (two-core custom configuration): maximum 26 levels and the mean of the 50 deepest paths (24.6) unchanged; the path from the DXA arbiter through row admission 11 -> 14 levels; LUT +0.112%, FF +0.377%; BRAM, LUTRAM and DSP unchanged. Not measured: placed-and-routed timing.
 - **Against the part**: with both knobs the three multi-transfer shapes reach 84.40 / 90.03 / 88.24 B/clock in SimX (before item 66's fix), below the 96.3 acceptance (90% of 107); one transfer alone is 0.377 lines per clock with LPC against 1.67. The next design step proposed in `tma-rate.md` (one transfer's lines scheduled over both line paths, 16 live transfers kept) is not started.
 
@@ -741,7 +739,7 @@ Sources: `open-threads.md` (updates 2026-11-24 16:15 to 20:50), `tma-rate.md` (S
 - **Address function** (`sim/common/addr_map.h`, used by the cache and both memory-model adapters): for a power-of-two slice count, with G = log2(granule) and S = log2(slices), the slice number is bit G and bits G+2..G+S, with the higher address bits XOR-folded into them; the channel-local address drops those S bits, moves bit G+1 down to bit G and keeps the lower bits. At 32 slices and a 256 B granule PA bits 8, 10, 11, 12 and 13 select the slice and PA9 stays local. The inverse restores the dropped bits. One slice is the identity. The part's slice bits 8, 10 and 11 at 256 B are inferred from address experiments with low confidence; bits 12-13 and the fold are modelling choices (`h200g2` sources).
 - The cache and the external bus carry physical addresses; native rtlsim sends channel-local addresses and its harness inverts them before backing RAM; SimX keeps physical addresses to backing RAM and gives the DRAM timing model the channel-local one.
 - **Identity and parity**: knob off, 26 of 26 checks equal 313246121 in instructions and cycles (eight `h200s` apps at 1 and 22 SMs, five cache cases on each model; `results/noc_step2_dff377467/identity-disabled.tsv`). Knob on, XLEN64 parity: sector merge 0.22%, finite DRAM queue 1.44%, lazy fill 2.25%, cold VM chase 0.25%. A one-slot DRAM probe found both DRAM backends stopping admission after the third read; fixed before the merge. An independent review (GPT-6.2 Astra) cleared its F2 and F3 findings at the final head. Two-channel Beacon: maximum and top-50 depth unchanged (26, 23.3), but the pin-matched L2 egress path grew from 6 to 14 levels on 4 bits, because the removed omega stages had registered part of the route (open).
-- **`h200g2`** (`profiles/h200g2.json`): 32 SMs in two groups of 16, 32 slice-channel pairs over two HBM3E stacks (1.6 TB/s nominal; study roof 1,544 GB/s = 96.5%), one L2 shared by both groups (640 KiB per SM against about 465 KiB on the part), no partitions and no fabric. Group return gate 648 B per clock, SM ingress gate 113 B per clock (item 71).
+- **`h200g2`** (`profiles/h200g2.json`): 32 SMs in two groups of 16, 32 slice-channel pairs over two HBM3E stacks (1.6 TB/s nominal; study roof 1,544 GB/s = 96.5%), one L2 shared by both groups (640 KiB per SM against about 465 KiB on the part), no partitions and no fabric. The 2026-11-25 sweeps below used 32 uplink lanes per group, a 648 B/clock group return gate and a 113 B/clock SM ingress gate. The fork removed both gates on 2026-11-26 and selected 16 lanes per group on 2026-12-03 (item 71).
 - **First sweep, an instruction-bound kernel** (`bwstream -n2048 -u4 -b32`, `noc-step2.md` "Final h200g2 bandwidth"): 1 SM 97.7 GB/s, 16 SMs 1,350, peak 1,459 at 20, 1,420 at 32 (92.0% of 1,544; 872 before the channel-local path). It first reached 98% of its peak at 20 of 32 SMs. That count was an artefact of the kernel: one SM runs it at about 49 B per clock, bound by its own instruction stream, so the count says nothing about the network.
 - **Second sweep, memory-bound kernels** (`noc-step2.md` "lean load and TMA resweep"): `ldstream` lean 197.2 GB/s at 1 SM (99.6 B per clock), peak 1,315.6 at 10 SMs, 98% of that peak first at 8 of 32 SMs (25%), 1,234.9 at 32; `bwstream_dxa` 161.1 at 1 SM, peak 1,359.7 at 16, 98% first at 16 of 32 (no point sampled between 8 and 16), 1,273.4 at 32. The design expected about 11 SMs (23% of the scaled shape; the part's figure is 17%). The peaks themselves are 85.2% and 88.1% of 1,544 (item 69).
 - **Packed against spread** (cores 0..N-1 against 0, 16, 1, 17, ...): lean 8 SMs 1,087 / 1,302 GB/s (spread +19.8%), 16 SMs 1,109 / 1,300 (+17.2%); TMA 8 SMs 1,142 / 1,170 (+2.5%), 16 SMs 1,212 / 1,360 (+12.2%). With the group gate removed the packed lean point recovers 84.5% of the difference at 8 SMs and 59.8% at 16. The design predicted a ratio of about 1.21 at 16 SMs. On the part, 8 SMs in one GPC get 1,274-1,277 GB/s (the GPC limit) against 1,611-1,893 spread (`tpc-placement-and-borrowing.md` C.1); the model's packed 8-SM lean point (1,087) is 15% below that GPC limit. The part's spread points are below its memory roof and the model's are at it, so the spread columns cannot be compared.
@@ -753,7 +751,7 @@ Sources: `open-threads.md` (updates 2026-11-24 16:15 to 20:50), `tma-rate.md` (S
 - **What it is not**: not the network (the gates off move the 32-SM rate by 0.5% or less); not uneven channels (read counts within 0.8-3.3%); not the DRAM model's ceiling on a favourable stream (one channel driven alone: 50.0 GB/s on open-row hits, 48.8 with requests interleaved per 64 B, 45.7 per 1 KiB row visit; times 32 that is 1,463-1,560 GB/s).
 - **What it is** (inferred from counters and replays): the order in which requests arrive at each DRAM controller, plus finite L2 miss tracking. With more SMs, more CTAs visit different rows of the same banks: read row conflicts 2.78% at 1 SM, 10.94% at the 10-SM peak, 26.56% at 32, and 92.7-94.8% of the sampled conflicts follow another CTA's row in that bank. Channel 0's recorded input replayed in order at one channel: the 32-SM order with its writes gives 37.9 GB/s, the reads alone 47.6. Those writes are thread-stack stores at kernel start (12.6% of the 32-SM sample, 1.7% of the run; `ldstream` has a 304-byte frame), but TMA has almost no writes (8,412 for 14.7 M reads) and still rolls off 6.3%. L2 MSHR stalls go from 41.1 to 76.4 per 1,000 reads between the lean peak and 32 SMs.
 - **Decision**: the user decided on 2026-11-25 to leave this as a known limit. The profile keeps the 256-entry MSHR and the 256-burst window; the measurements give no MSHR size, controller policy or bank-bit assignment of the part.
-- **For experiments**: memory-bound bandwidth on `h200g2` peaks at 85-88% of the target and falls by about 6% from the peak to 32 SMs, where the part stays flat. A trend with SM count above the peak is the model's, not the part's.
+- **Scope of the result.** The 85–88% peak and roughly 6% roll-off describe the 2026-11-25 profile with 32 uplink lanes per group. The measured H200 sustained its plateau. Item 71 records the changes on 2026-11-26 and 2026-12-03.
 
 ### 70. Corrections to earlier descriptions of the `h200s` SM (descriptions; found while drawing the SM, 2026-11-24; no code change)
 - `h200s` is a TMEM build (`TCU_TMEM_ENABLE`): `tc.mma` runs on the TMEM MMA engine and the accumulator lives in tensor memory; the warp-level WMMA path uses 8 of the 16 FP16 products. wgmma is not available in a TMEM build (`h200s` sources). A description of the `h200s` tensor path as warp WMMA or wgmma is wrong.
@@ -764,11 +762,39 @@ Sources: `open-threads.md` (updates 2026-11-24 16:15 to 20:50), `tma-rate.md` (S
 - LMEM is 228 KiB (233,472 B) in a 256 KiB address window (`LMEM_LOG_SIZE` 18, inherited from `profiles/h100.json`).
 - Earlier notes and figures that say otherwise are wrong on these points; they are not rewritten.
 
-### 71. The SM ingress limiter and the group rate gate are token buckets that reproduce measured limits, not known structures of the part (limit of the model)
-- **What they are**: `VX_mem_bus_gate` (`hw/rtl/mem/VX_mem_bus_gate.sv`, with `hw/rtl/libs/VX_rate_gate.sv`) and SimX `NocRateGate` (`sim/simx/mem/noc.h`): a credit that grows by RATE bytes per cycle up to RATE plus one line per port, and a round-robin over the ports that passes a packet only when its line can be charged. `SM_INGRESS_BYTES` (113 in `h200g2`) sits at the socket's memory ports and charges read lines when they are requested (`VX_socket.sv` `g_ingress`; `sim/simx/socket.cpp`). `NOC_UPLINK_BYTES` (648) sits on a group's lanes and, with `NOC_UPLINK_GATE_REQ` 0, charges the returns (`VX_cluster.sv` `g_gate`; `sim/simx/cluster.cpp`).
-- **Why they exist**: to reproduce two measured rates, 110-116 B per clock into one SM and about 1.28 TB/s (about 650 B per clock) out of one GPC (`h200g2` sources; `tpc-placement-and-borrowing.md`). The part's mechanism behind either limit is not known. Neither gate is flow control, and neither stands for a buffer or a credit loop of the part.
-- **Consequence**: below the limit they pass everything; at the limit the rate is the measured one by construction. What happens at the limit (where a request waits: the ingress gate holds requests inside the SM before the network, the group gate holds responses at the group's return lanes; which flow waits behind which; how a saturated group slows SMs elsewhere) follows from where the gate was placed, not from the part. A study of interference or fairness at these limits, such as the bystander effect (`h200-bystander.md`), cannot take its answer from the model without an independent check.
-- Measured weight in the ceiling study: the gates off move the 32-SM rates by +2.2 and -6.2 GB/s (item 69); the group gate accounts for most of the packed/spread difference at 8 SMs (item 68).
+### 71. Fitted NoC bandwidth limits and delays removed
+
+The 2026-11-25 `h200g2` experiments used token buckets to fit two measured H200 limits, 110–116 B/clock into one SM and about 1.28 TB/s out of one GPC. The group gate accounted for most of the eight-SM packed/spread difference in item 68. Turning the group or SM gate off separately moved the 32-SM rate by +2.2 or −6.2 GB/s in item 69.
+
+On 2026-11-26 the fork removed `SM_INGRESS_BYTES`, `NOC_UPLINK_BYTES`, `NOC_UPLINK_GATE_REQ`, `NOC_SM_LATENCY` and `NOC_UPLINK_LATENCY` (`b43197604`). These gates and constant delays imposed measured values without modelling the hardware that produced them. The two 16-SM groups in `h200g2` still share one L2. On 2026-11-25 the step 2c prototype (`feature/noc-step2c`, `93f9c0377`) added the four-group `h200g4` profile with one shared L2. Step 3 (`feature/noc-step3`, `39c4ea77b`) built on it and implemented two L2 partitions with links between them. Both experiments remained outside the 2026-12-03 fork tree.
+
+On 2026-12-03 a profile-only change (`48a009afb`) set `VX_CFG_NOC_UPLINK_PORTS` to 16 lanes per group, down from 32. Each lane carries one 64-byte line per clock, giving each group a structural width of 1,024 B/clock. The fork chose this width. The H200’s physical lane count is unknown. [Current h200g2 profile](../../profiles/h200g2.json)
+
+## Merged since 2026-11-26
+
+### 72. SimX L2 response stages hold their own entries
+
+SimX reserved one of the consumer’s two response slots for the entire switch traversal. Even a consumer ready every cycle could have only two responses in flight. On 2026-11-26 the fix (`c4227d068`, merged in `401fd1d14`) gave each registered switch level its own storage and backpressure on the path with read merging and slice binding both disabled. The parity cases exercise a 16-bank L2 with link latencies of 0 and 94 cycles. [L2 response parity cases](../../ci/testcases/core.yaml)
+
+### 73. Shared TLB page walks take turns
+
+Reusing low-numbered MSHRs could leave an older page walk waiting indefinitely. On 2026-11-27 both models began advancing round-robin priority when the walker issue buffer accepts a request (`06182cf40`). With four slots, all four initial misses received a grant within four grants. In a separate 4 KiB-page sweep, 13 of 31 workloads completed under the original watchdog, up from zero. [RTL test](../../hw/unittest/tlb_walk/main.cpp) · [SimX test](../../tests/unittest/tlb_walk_fair/main.cpp)
+
+### 74. A SimX barrier waits through the MMU and LSU’s last handshake
+
+SimX could report a drained MMU or LSU on the same edge that consumed its final output or pending read. The RTL still sees the entry on that edge. The 2026-11-27 fix (`b435c59bc`) preserves that busy cycle. In the one-SM `h200s` post-MMA `gemm_block` measurement, SimX went from 451,686 to 471,872 cycles against 472,826 in RTL. [MMU parity case](../../ci/testcases/vm.yaml) · [LSU parity case](../../ci/testcases/core.yaml)
+
+### 75. L2 refetches and fills share the bank under sustained memory responses
+
+A queued refetch for a fill without data could run only in a cycle when the bank’s memory-response input had no valid response (`mem_rsp_valid=0`). A continuous stream could starve it. On 2026-11-27 the bank in both models began alternating between competing streams on accepted work (`2094c8207`). The directed refetch ran after the first of 12 memory fills, previously after all 12. The same merge made SimX arbitrate cached and bypass responses as the RTL does. On `h200s`, `bwstream_dxa -e4096 -n32 -d2 -c0` fell from 48,702 to 42,512 cycles on rtlsim. In the same suite SimX took 46,870 cycles before and after the bank fairness change. [Directed cache cases](../../ci/testcases/unittest.yaml)
+
+### 76. SimX reserves cache queue space at the RTL handshakes
+
+The 2026-11-27 fix (`ec086a4c5`) derives each request FIFO’s depth from the RTL, reserves space for requests already in the pipeline, and frees return slots on downstream acceptance. The forwarded fill stays at the head until the response queue takes it (items 10 and 23). With the memory port stalled, both models accepted 18 or 34 requests for 16- or 32-entry FIFOs. The same `h200s` DXA copy measured 44,525 → 40,052 cycles in SimX against 42,512 in RTL. [Cache queue tests](../../tests/unittest/cache_queues)
+
+### 77. Both simulators connect DRAM through one backpressured adapter
+
+Native rtlsim previously accepted completed reads into an unbounded host queue and released controller credit before the device accepted the response. The shared adapter merged on 2026-12-03 (`c526b6228`) holds one tagged response per physical port. A later completion for that port retries while the device is stalled. On the same `h200s` copy, rtlsim measured 42,512 → 42,811 cycles and SimX 40,052 → 40,609. The separate eight-warp DXA parity case still exceeded its 5% limit at 8.11%. [Shared adapter](../../sim/common/dram_memory_adapter.h) · [Adapter tests](../../tests/unittest/mem_adapter)
 
 ## Plain-load calibration (not adopted)
 Sources: `notes/ld_calib.patch` (load-calibration copy `src_ld`, SimX only, with path counters behind `PATH_STATS`), runs `results/ld_*` and `results/wrr_ld*`.
@@ -782,14 +808,13 @@ Sources: `notes/ld_calib.patch` (load-calibration copy `src_ld`, SimX only, with
 - Source: `h200-go-nogo.md` §0 and §3 (raw `results_gpu/h200_gng_c_diag.txt`, `h200_gng_c_gemm.txt`, `h200_gng_c_qwen_mask.txt`). PyTorch 2.15.0+cu132 with cuBLAS 13.4.1, driver 615.71.09.
 - Qwen3.5-9B alone in an MPS client: wrong output (`!!!!`, the argmax of all-NaN logits) at 80/70/40/20% (104/92/52/26 SMs read back), correct at none/100/60/10% (132/132/78/12). First failing module `layers.0.mlp.gate_proj`, a plain BF16 `nn.Linear` with finite inputs. Standalone `F.linear` on Qwen's shapes: bad on 18 of 30 shapes at 80%, 7 at 60%, 25 at 40%, 0 at 100%. Not the script, uninitialised memory, Triton/FLA or the co-runner.
 - With the SM allotment set by a TPC mask instead, the output is correct at every SM count (26-132).
-- **Consequence**: every result taken under an MPS active-thread percentage with this software is invalid for correctness-sensitive work; the Qwen numbers under MPS 80/70/40/20% and the co-runs at LLM 20/40% (`corun-workloads.md`) came from runs computing NaN. TPC masks are used instead (they slow the host-bound decode 2.5x and hang CUPTI, so kernel times under a mask still need another method).
+- The 2026-11-21 correction excludes Qwen at 80/70/40/20% and co-runs with the LLM at 20/40% because their outputs contained NaNs. The study did not verify DiT output at reduced MPS percentages. The Qwen runs with TPC masks produced correct outputs, but host-bound decode slowed by 2.5× and CUPTI stalled, leaving kernel times under the mask unmeasured. [Measurement exclusions](corun-workloads.md)
 
 ### M2. The tensor-core roof per actual SM clock is 4,096 FLOPs, not 3,786
 - Source: `h200-wgmma-width.md` (2026-11-22; FP16 in, FP32 accumulate, m64nNk16, one CTA on one SM, medians of 5 trials, every cell passed the exact check).
 - One warpgroup reaches 4,096 FLOPs per clock with operands from shared memory at N >= 64 (N = 8 / 16 / 32: 910 / 1,638 / 2,731, bound by 128 B per clock of operand reads); more warpgroups or CTAs never add throughput.
 - The clock is the actual SM clock: 1.800 GHz on tensor-active SMs while NVML reports 1980 MHz. "3,786 per clock" (989.5 TFLOPS / 132 / 1.98 GHz) is therefore the wrong normalisation.
-- **Consequence**: items 14, 17 and 19 and the `h200s` sources text compare against 3,786; read them against 4,096. Not rewritten here.
-- **[2026-11-25]** The `h200s` sources text now compares the tensor roof against 4,096 per actual SM clock (the engine's 3,684 is 90% of it); items 14, 17 and 19 are left as written.
+- The initial comparisons in items 14, 17 and 19 used the reported clock. On 2026-11-25 the `h200s` profile description adopted 4,096 per measured SM clock. The model’s 3,684 FLOPs/clock/SM is 90% of that figure.
 
 ### M3. Branches per clock on a full SM depend on the code size, and a second CTA on an SM barely runs (`results_gpu/h200_brcap_summary.txt`)
 - 32 warps: 1.58 branches per clock with 1.6 KB of code, 1.08 with 12.4 KB, 0.93 with 24.7 KB.
@@ -802,8 +827,8 @@ Sources: `notes/ld_calib.patch` (load-calibration copy `src_ld`, SimX only, with
 - L1-resident loads: 128 B per clock at any width.
 
 ## How these were found (for the talk)
-- Rule that produced most of them: match a real H200, never provision above it, and when a number looks wrong test several hypotheses instead of tuning.
-- Wrong turns worth showing: bank count as the stream limit (artifact); "DXA is cluster-shared" (stale comment and design doc; it has been per SM since 7d6950de5); buffer overwrite as the M=256 cause (it was the dcache); the first dcache fix (opened a new hole, caught by review).
-- **Operations, 2026-11-23/24** (not a finding): the lab server `rover` refused ssh from 2026-11-23 20:56 until a reboot on 2026-11-24 09:30; cause not confirmed. Several h200s rtlsim runs, a build and a full-GPU Beacon run were active; `/tmp` was cleared and every model had to be rebuilt. Since then our work there runs inside a memory-capped user slice (200 GB, no swap), one rtlsim build at a time, with no full-GPU lint or Beacon (`rover.md`, "2026-11-24: outage and new limits"). Meanwhile SimX moved to ICE and Phoenix.
+- We used H200 measurements to test hypotheses about bottlenecks. When cycles or bandwidth differed, we compared traces, changed one structural feature at a time and recorded the remaining difference.
+- Wrong turns worth showing: bank count as the stream limit (artifact); "DXA is cluster-shared" (stale comment and design doc; one engine per SM since 2026-07-11, `7d6950de5`); buffer overwrite as the M=256 cause (it was the dcache); the first dcache fix (opened a new hole, caught by review).
 - Tools that paid off: rtlsim parity runs from frozen copies; the LSU shadow checker (`notes/m16_memchk_debug.patch`); a directed test per bug; independent review before pushing.
-- Real-GPU measurements (`corun-workloads.md`): Z-Image-Turbo's DiT scales with SMs; **[corr. 2026-11-21]** it does not use "1.7% of memory": that counted weights only; measured with ncu it moves 178-209 GB per forward = 1.16-1.36 TB/s, 25-29% of the roof (`h200-go-nogo.md` §3). Qwen3.5-9B decode's matmul kernels use 65-68% of the memory bandwidth; **[corr. 2026-11-21]** the "72% of the speed on 20% of the SMs" point was taken under MPS 20% and is invalid (cuBLAS computed NaN, M1).
+- The 2026-11-21 H200 correction distinguishes weight size from DRAM traffic. Nsight Compute counted 178–209 GB across 2,615 kernels in one Z-Image-Turbo DiT forward with 12.3 GB of weights. Over the 153.6 ms solo forward that is 1.16–1.36 TB/s, or 25–29% of the measured 4.63 TB/s roof. The earlier 1.7% counted only weights. [DiT counter measurements, section 3](h200-go-nogo.md)
+- Qwen3.5-9B decode reached 3.1–3.2 TB/s (65–68% of nominal bandwidth) when averaged over its matmul kernel time. The full decode step included host time. M1 records why the claim of 72% throughput at 20% MPS was withdrawn and why the DiT scaling sweep at reduced MPS shares remains unverified. [Workload measurements](corun-workloads.md)

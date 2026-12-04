@@ -1,5 +1,9 @@
 # simx: hold a fill-forward head on a full core-response queue
 
+Archived upstream PR draft, 2026-11-21. The fork later removed both
+`FWD_HOLD` switches in `60aec68b1` and made holding the read unconditional.
+[PR index](INDEX.md)
+
 ## Summary
 
 When the head of a fill's pending chain is a plain read and the bank's
@@ -151,8 +155,8 @@ textually with any sibling that also appends to Unreleased/Fixed.
 
 - Branch B (`simx-l2-fwd-hold`) was not created: with the hold unconditional in
   the shared bank model, the L2 already gets it here. See `simx-l2-fwd-hold.md`.
-- Account note: the first batch of jobs (`pr_fh_par_*`, `pr_fh_sw*`, `pr_fh_l2_*`,
-  `pr_fh_r1..r6`) ran on `gts-hkim358-paid`, before the queue rule; later
-  ones ran on `gts-hkim358`.
+- The first batch of jobs (`pr_fh_par_*`, `pr_fh_sw*`, `pr_fh_l2_*`,
+  `pr_fh_r1..r6`) used a paid allocation before the queue rule changed.
+  Later jobs used the standard allocation.
 - Not explained, out of scope (fork measurement): `bwstream_dxa` on 4 cores,
   SimX 19,874 vs rtlsim 18,321.

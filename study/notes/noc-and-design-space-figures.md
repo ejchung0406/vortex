@@ -1,10 +1,13 @@
 # Figure specifications for `noc-and-design-space.md`
 
+The diagrams use the Vortex revision and H200 evidence available on
+2026-11-21. [Companion study](noc-and-design-space.md)
+
 ## Conventions for every diagram
 
 - **Nodes** are boxes. **Edges** are written `from -> to : label`.
 - **Status tags:**
-  - **[EXISTING]**: in Vortex today, or documented on the real part.
+  - **[EXISTING]**: present in Vortex at `3ae4586ae`, or documented on the real part.
   - **[NEW]**: added by the option.
   - **[REUSED]**: an existing module given a new role.
 - **Colour:** draw NEW elements in the single accent colour and everything else grey.
@@ -17,7 +20,7 @@
 
 ---
 
-## (a) Vortex SM-to-memory path today (h200s)
+## (a) Vortex SM-to-memory path at `3ae4586ae` (h200s)
 
 **Point of the figure:** there is no topology. Each SM has 4 private fixed-delay
 pipes into one flat L2. The DXA uses only one of them. The only SM-to-SM-capable path

@@ -434,7 +434,8 @@ Shared assumptions:
   - S2/S3: 2.56 → 4.63 (1.8×);
   - S4: 0;
   - S5: 10.2 → 16 (roof).
-- **Vortex needs:** nothing new (`VX_CFG_NOC_UPLINK_BYTES`).
+- The November 21 prototype could represent this upper bound with
+  `VX_CFG_NOC_UPLINK_BYTES`. Commit `b43197604` removed the rate gate on November 26.
 - **Risks:** "just provision more"; the B200 appears to have done it (Fan's knee at 16).
 - **Prior work:** the vendor (B200); Jin MICRO'24 (characterization); Kim et al. PACT'20
   (the NoC-memory interface as the bottleneck).
@@ -570,8 +571,8 @@ Shared assumptions:
   - S2/S3: GPC-granular jobs get finer granularity, e.g. 4 small GPCs = 34 SMs at
     4 × 1.28 = 5.1 → roof (1.8×);
   - S5: 20.5 > 16 (OK).
-- **Vortex needs:** none: a profile change (`h200g4x8` against `h200g2`,
-  `noc-model-design.md` §4.3).
+- The November 21 design proposed comparing the experimental `h200g4x8` shape
+  with `h200g2`. Only `h200g2` became a checked-in profile. [Design, §4.3](noc-model-design.md)
 - **Risks:** equivalent to M1 in cost; the vendor went the other way (larger GPCs and
   clusters on Blackwell).
 - **Prior work:** GPU NoC topology papers; MCM-GPU.

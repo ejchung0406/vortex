@@ -2,6 +2,12 @@
 
 Revision 3, 2026-11-21 (evening).
 
+This proposal and its prototype results describe the November 21 design.
+The checked-in `h200g2` connects both SM groups to one shared L2, with one
+slice per memory channel. The four-group prototype also used a shared L2
+(`93f9c0377`). A later experiment implemented partition routing and a fabric
+(`39c4ea77b`). Both experiments stayed on unmerged branches. [Current profile](../../profiles/h200g2.json) · [Model status](h200-model-status.md)
+
 What this revision adds:
 - the measured H200 L2 structure (`h200-l2-structure.md`);
 - the answers to the independent verification (`noc-design-verification.md`, §9);
