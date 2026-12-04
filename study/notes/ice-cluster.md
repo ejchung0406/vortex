@@ -1,25 +1,23 @@
 # PACE ICE as a second cluster (set up 2026-11-21)
 
-ICE (login-ice.pace.gatech.edu, `ssh ice` from Phoenix, user echung67) is
-Georgia Tech's instructional cluster. Using it costs nothing. Everything of
-ours lives under one directory there, `~/scratch/vortex-ice/`
-(= `/storage/ice1/4/7/echung67/vortex-ice`). Nothing else in the ICE home was
-touched.
+ICE is Georgia Tech's instructional cluster. The study used
+`~/scratch/vortex-ice/` for sources, tools and results. The quotas, queue
+limits and availability below were recorded on 2026-11-21.
 
 ## Limits and policies (and where each is stated)
 
 | What | Value | Source |
 |---|---|---|
-| Slurm association | account `coc`, QOS `coc-ice` (default) and `coc-grade`. There is no charge account to pass. | `sacctmgr show assoc user=echung67` |
+| Slurm association | account `coc`, QOS `coc-ice` (default) and `coc-grade`. There is no charge account to pass. | `sacctmgr show assoc user="$USER"` |
 | `coc-ice` QOS | priority 7, **MaxSubmitPU 50** (running + pending) | `sacctmgr show qos` |
 | `coc-grade` QOS | priority 12, MaxSubmitPU 10, MaxWall 1 day. **Do not use it:** its 10 slots carry the user's own GPU jobs (pcie-introspection `qos_switch.sh`). | `sacctmgr show qos`; pcie-introspection eng13_1117/NOTES.md |
 | ice-cpu | default partition, MaxTime 18 h, DefaultTime 1 h, DefMemPerCPU 4 GB, 52 nodes / 1576 cpus: 39 x Gold 6226 24c/191 GB (`cpu-small`), 7 x Gold 6226 24c/772 GB, 1 x 6226 SAS, 4 x EPYC 7513 64c, 1 x Granite Rapids 192c | `scontrol show partition ice-cpu`, `sinfo -o "%c %m %f"` |
-| ice-gpu | MaxTime 16 h, 6 H200 nodes x 8 GPUs (atl1-1-03-017-{2,9,16,23,30}-0, 018-2-0; Platinum 8562Y+ 64c, 2 TB). `coc-gpu` has no H200 (a `-p coc-gpu,ice-gpu` request gets BadConstraints). | `scontrol show partition ice-gpu`; pcie-introspection k35_1117/NOTES.md |
+| ice-gpu | MaxTime 16 h, 6 H200 nodes x 8 GPUs (Platinum 8562Y+ 64c, 2 TB). `coc-gpu` has no H200 (a `-p coc-gpu,ice-gpu` request gets BadConstraints). | `scontrol show partition ice-gpu`; pcie-introspection k35_1117/NOTES.md |
 | Preemption | `preempt/qos` with mode REQUEUE, but no QOS lists another to preempt, so nothing is preempted in practice | `scontrol show config`, `sacctmgr show qos format=name,preempt` |
 | Node sharing | partitions are `Exclusive=NO OverSubscribe=NO`: jobs share a node but never a cpu or GPU. `--exclusive` is accepted (`sbatch --test-only`). | `scontrol show partition` |
 | Home quota | 30 GB (16.6 used) | `pace-quota` on ICE |
 | Scratch quota | **300 GB and 1 M files**. On 2026-11-21, 262 GB (87%) and 651 k files were used before this setup; we added about 2.3 GB and 18 k files. | `pace-quota` |
-| Scratch purge | No rule found. Phoenix purges files older than 60 days; on ICE, files from 2024 are still in the user's scratch, so there is no such age purge. PACE announcements mention a semester-end "scratch deleter" on ICE. Treat scratch as temporary and fetch results promptly. | `ls -la ~/scratch`; pace.gatech.edu notices |
+| Scratch purge | No rule found. Phoenix purges files older than 60 days; on ICE, files from 2024 are still in the user's scratch, so there is no such age purge. PACE announcements mention a semester-end "scratch deleter" on ICE. Treat scratch as temporary and fetch results promptly. | `ls -la ~/scratch`; PACE notices |
 | Maintenance | next window starts 2027-01-11 06:00 | `pace-check-queue ice-cpu` |
 | Fair share | the user's FairShare is 0.0011 (heavy past use); the effect is small while ice-cpu has idle cores | `sshare -U -l` |
 
@@ -45,7 +43,7 @@ once and at most 40 of the user's ICE jobs in total (QOS limit 50); 1 GPU job.
   ARGS, PROFILE, CORES, XCONF, PERF, DRIVER, SRC), so switching a submit is one command:
 
       NAME=x APP=bwstream ARGS="-n512 -r1 -p0 -u4 -b32" PROFILE=h200s CORES=4 \
-        SRC=/storage/project/r-hkim358-0/echung67/vortex-exp/src_all vortex-exp/ice/ice_submit.sh
+        SRC="$PWD/vortex-exp/src_all" vortex-exp/ice/ice_submit.sh
 
   It prints the ICE job id. Before each submit it rsyncs SRC to ICE as
   `src/<basename of SRC>`. The rsync is incremental: about 15 s when nothing
@@ -89,8 +87,8 @@ once and at most 40 of the user's ICE jobs in total (QOS limit 50); 1 GPU job.
 
 ## Validation (2026-11-21, source snapshot `vortex-exp/src_ice_val` = copy of src_all)
 
-Each case ran with the same source and tools on both clusters: Phoenix through
-run_point.sbatch with `--account=gts-hkim358`, ICE through ice_submit.sh.
+Each case ran with the same source and tools on both clusters, using
+`run_point.sbatch` on Phoenix and `ice_submit.sh` on ICE.
 
 | Case | Phoenix cycles | ICE cycles | All `PERF:` lines | Wall Phoenix / ICE (s) |
 |---|---|---|---|---|
@@ -117,7 +115,7 @@ plus the run). Cycles were identical in all 10 runs.
 | ICE, `--exclusive` node | not measured: two `EXCLUSIVE=1 CONSTRAINT=gold6226` jobs stayed PENDING (Resources) for 30 min at 91% partition load, and I cancelled them so they would not hold a node reservation | | |
 
 The two clusters run at the same speed, and both have shared-node noise of
-about ±10%. Two ICE runs on one node (atl1-1-02-010-5-2) were the slowest
+about ±10%. Two ICE runs on the same node were the slowest
 pair. For timing comparisons, pin `CONSTRAINT=gold6226`, repeat, and compare
 spreads. A whole node (`EXCLUSIVE=1`) is accepted by Slurm but only starts
 when a 24-core node is completely free, which can take a long time in the
@@ -142,7 +140,7 @@ It was job **7232556** with `--deadline=2026-11-21T23:00`. It never started,
 and Slurm dropped it at 22:40 (state DEADLINE, no node assigned). All 48 ICE H200 GPUs were allocated the whole
 evening (`AllocTRES gres/gpu:h200=8` on every node), and the user's nine
 3-GPU jobs are waiting ahead of it. If it runs, the whole answer is in
-`ice:~/scratch/vortex-ice/slurm/gpucheck_7232556.out`, with the TPC map in
+`~/scratch/vortex-ice/slurm/gpucheck_7232556.out` on ICE, with the TPC map in
 `results_gpu/gpucheck_7232556/map.txt`:
 - GPU, driver, CUDA, compute mode, MIG mode
 - the process list and the node's other jobs (exclusivity)
@@ -157,8 +155,8 @@ evening (`AllocTRES gres/gpu:h200=8` on every node), and the user's nine
 - `ncu` and the counter-permission check
 - starting MPS as the user
 
-To rerun later:
-`ssh ice 'cd ~/scratch/vortex-ice/gpu && sbatch --nice=200 gpu_check_ice.sbatch'`.
+To rerun from an ICE login session, use
+`cd ~/scratch/vortex-ice/gpu && sbatch --nice=200 gpu_check_ice.sbatch`.
 
 Known without the GPU run:
 - The ICE H200 nodes have driver 615.71.09, the same as the one the
@@ -195,8 +193,8 @@ Known without the GPU run:
   measurements are better on Phoenix nodes we hold alone.
 - **Stay on Phoenix:** timing-sensitive comparisons that need a quiet whole
   node, because `--exclusive` on ICE did not start within 30 min at 91% load;
-  and anything reading `/storage/project` paths directly, since there is no
-  shared filesystem.
+  and anything reading directly from the Phoenix project filesystem, which
+  ICE cannot access.
 - **Housekeeping:** ICE scratch was 87% full before we started. Delete
   `~/scratch/vortex-ice/src/<old copies>` and fetched results now and then.
   ICE results are not backed up, so fetch them promptly.

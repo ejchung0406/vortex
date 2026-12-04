@@ -1,5 +1,8 @@
 # simx-l2-fwd-hold: not a separate pull request (folded into simx-dcache-fwd-hold)
 
+Archived upstream PR decision, 2026-11-21. The fork later removed the L2
+and dcache switches in `60aec68b1`. [PR index](INDEX.md)
+
 ## State
 
 No branch `pr/simx-l2-fwd-hold` and no worktree were created. Nothing to send.

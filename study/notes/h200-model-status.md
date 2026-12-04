@@ -1,45 +1,54 @@
-# H200 model status (2026-11-25)
+# H200 model status
 
-For someone about to run experiments on the calibrated Vortex model. Work branch `feature/dxa-borrowing`. Numbers name their source; "findings N" means `upstream-pr-candidates.md` item N. Measured and inferred statements are kept apart.
+The December 3, 2026 baseline measures h200s at `c526b6228` and compares h200g2 at that revision with `48a009afb`. The only change between the two commits is the h200g2 group uplink width. The study checks whether requests make progress under contention and where backpressure limits throughput. Measured differences from hardware and between simulators are reported as observed. [한국어](h200-model-status.ko.md)
 
-## Profiles and how to run a point
-- **`h200s`**: one sixth of an H200 (22 SMs, one HBM3e stack, 800 GB/s, a sixth of the L2). Every per-SM study number below is one SM of this profile.
-- **`h200g2`**: 32 SMs in two groups of 16, 32 L2 slices each bound to one channel of two HBM3e stacks (1.6 TB/s nominal, study roof 1,544 GB/s), one L2 shared by both groups, no partitions or fabric (findings 68).
-- **Run a point** with the scripts in `vortex-exp/`: `run_point.sbatch` (Phoenix; variables NAME APP ARGS PROFILE CORES XCONF PERF DRIVER), `ice/ice_submit.sh` (same variables, on ICE; `ice/ice_fetch.sh` brings the result back), `rover/rover_start.sh` (the lab server; same variables plus SRC and MODEL; `rover_status.sh` lists points and cycles; full-size rtlsim runs there, inside a 200 GB memory slice, one build at a time). The public copies are `study/scripts/run_point.sbatch` and `study/ice/`.
-- **PROFILE must be in the environment before `configure`** (and `make software`); the scripts do this. `blackbox --profile` alone leaves headers and the kernel library at defaults (about 7% different cycles; findings 37, 38).
-- **`VORTEX_VM_MEGAPAGE_HEAP=1`** (the scripts set it by default): with 4 KB pages the study's data sets miss the TLB and the run measures page walks.
+## Cycle counts and off-chip bandwidth
 
-## Kernel class: model against the real H200, and SimX against rtlsim
-SimX numbers at the current head are the lab-server points `hn_*` (profile as committed) read on 2026-11-25. "Gap" is (rtlsim - SimX) / rtlsim unless noted; positive means SimX is faster.
+Both profiles use RV64, Ramulator and `VORTEX_VM_MEGAPAGE_HEAP=1`. Export `PROFILE=h200s` or `PROFILE=h200g2` before running `configure`, and use the same profile to build the kernel and simulator. To reproduce the one-SM h200s configuration with `ci/blackbox.sh`, pass `--profile=h200s --cores=1`. This overrides the default 22 SMs and retains the profile’s single HBM3e stack. The h200g2 runs use the full 32-SM model with two groups of 16, one shared L2 and 32 slice–channel pairs across two stacks. Each group's uplink has 32 lanes at `c526b6228` and 16 at `48a009afb`. [h200s profile](../../profiles/h200s.json) · [h200g2 profile](../../profiles/h200g2.json)
 
-| Kernel class | Model | Real H200 | Model / part | SimX vs rtlsim gap |
-|---|---|---|---|---|
-| Tensor-core roof (one SM) | 3,684 FLOPs/clock (findings 17; `tmem_roof` N=512 3,704) | 4,096 per actual SM clock (M2) | 90% | within 1% (findings 17) |
-| Shared-memory 4-byte loads / stores, 64 warps | 0.98 per clock each; one warp 4.88 / 4.80 cycles (findings 61) | 1.000 per clock; one warp 4.98-5.05 / 4.06-4.30 (M4) | 98% | `smem_rate -k14` 139,078 / 139,069: 0.01%; `-k13` 139,755 / 139,576: 0.13% (rtlsim at d353c1c33) |
-| Shared-memory store/load mix | row shared; neither starves (findings 61) | stores + loads sum to 1.000 per clock (M4) | split not compared with the part's mixes (h200s sources, `LMEM_RD_ROW`) | `-k22` 140,238 / 139,931: 0.22% (rtlsim at cece299d3) |
-| Plain-load stream, lean (`ldstream -t2048 -b8 -u8 -m16 -a -l`) | 194.4 GB/s on one SM (`noc-step2.md`) | 239 GB/s per SM with 16-byte loads; per-SM ingress 215-230 (`tpc-placement-and-borrowing.md`, findings 21) | 81-90% | 170,629 / 173,098: -1.4% (rtlsim at 00186b8b3; `open-threads.md` 14:10) |
-| Plain-load stream, instruction-bound (`bwstream -n2048 -u4 -b32`, 4-byte loads) | 97.7 GB/s on one SM (`h200g2` sweep) | 110 GB/s per SM with 4-byte loads (`tpc-placement-and-borrowing.md` C.1) | 89% | about 395,000 / 394,065: about 0.2% (rtlsim n=2048 at 5f855c2ae; findings 51, 63) |
-| TMA copy, several transfers (`bwstream_dxa -e4096 -d2/-d4`, one SM) | 86.95 / 79.70 B/clock (`hn_dx7`, `hn_dx3`); `-n32 -d2` 81.1 | 105-108 B/clock (M4) | 74-83% | `-n32 -d2` 48,702 / 45,248: 7.1% (findings 66; cause open) |
-| TMA copy, one transfer | 0.377 lines/clock slope with LPC (`tma-rate.md`) | 1.67 lines/clock (M4) | 23% | one CTA 14,078 / 14,059: 0.13% (`tma-rate.md` 22:26) |
-| `gemm_block -m16 -n1024 -k4096 -s1` (DXA-staged decode GEMM) | 443,681 cycles, 18.9 B/clock of weights (`hn_gb`) | no like-for-like measurement in the notes | - | 472,826 / 443,681: 6.2% (findings 66; cause open) |
-| Decode kernel `gemm_tmem_decode -m16 -n8192 -k4096` | 1,150,323 cycles (`hn_dec`); 58.9 B/clock/SM in the multiply (`tma-rate.md` B) | the part's tensor bound for this kernel, 58 B/clock (findings 44; derived, not a run of this kernel) | about 100% of that bound | `-k1024` 319,643 / 314,040: 1.8% at d353c1c33, before the overlap knobs; not re-taken |
-| Multi-SM bandwidth (`h200g2`, spread) | peak 1,315.6 GB/s lean (10 SMs), 1,359.7 TMA (16); 32 SMs 6.1% / 6.3% lower (findings 69) | 96-97% of nominal from 32 SMs on, flat to 132 (`tpc-placement-and-borrowing.md` C.1) | peak 85-88% of 1,544; roll-off absent on the part | SimX only; small NoC parity cases within 2.3% (findings 65, 68) |
-| SM fraction that fills memory (98% of own peak) | lean 8 of 32 (25%); TMA 16 of 32 (50%) (findings 68) | 17% (design §4.2) | 1.5-3x the part's fraction | SimX only |
-| Packed against spread, 8 SMs | lean 1,087 / 1,302 GB/s; TMA 1,142 / 1,170 (findings 68) | one GPC 1,274-1,277 against 1,611-1,893 spread (C.1) | packed point 15% below the part's GPC limit; spread not comparable (model at its roof) | SimX only |
+Cycles are the final device `PERF` count (maximum over cores). The gap is `100 × (rtlsim − SimX) / rtlsim`. A positive value means SimX took fewer cycles. A dash marks a measurement outside this run. The two simulator columns at `c526b6228` supply the h200s comparison. The DXA copy uses performance class 16 and the other workloads use class 7.
 
-## What the model cannot be trusted for
-- **Behaviour at the rate limits.** The SM ingress limiter and the group return gate are token buckets set to measured rates; where requests wait and which flow waits behind which at those limits comes from where the gate was placed (findings 71). Interference and fairness results at a limit need an independent check.
-- **Partitions and the fabric are absent.** `h200g2` has one L2 shared by both groups, no partition hash, no near/far latency, no replication; L2 per SM is 640 KiB against about 465 KiB.
-- **Bandwidth with many memory-bound SMs.** The peak is 85-88% of the target and falls about 6% toward 32 SMs where the part stays flat (findings 69, left as a known limit on 2026-11-25).
-- **A single TMA transfer.** One transfer is one worker's; 0.38 lines per clock against 1.67. Latency-bound TMA results (few CTAs, one transfer in flight) are too slow.
-- **Tensor-unit latency.** Simulation uses a TCU latency of 4; the synthesis flows use 5 (findings 70).
-- **One kernel at a time.** Two co-running workloads are emulated by one kernel whose CTAs choose their role by core id (`gemm_block`: a CTA on a core below `bw_cores` takes the memory-bound role), not by two launches sharing the machine.
-- **DXA-heavy kernels in SimX against rtlsim.** SimX is 6-7% faster than rtlsim on the multi-CTA copy and `gemm_block` (findings 66); use rtlsim when that margin matters.
+| Profile · SMs | Workload | rtlsim cycles<br>`c526b6228` | SimX cycles<br>`c526b6228` | SimX cycles<br>`48a009afb` | h200s gap | Read / total GB/s<br>32 lanes | Read / total GB/s<br>16 lanes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| h200s · 1 | `fetch_squash -w2 -i8` | 10,067 | 10,036 | — | +0.31% | — | — |
+| h200s · 1 | `warp_rate -k0 -w1 -i64` | — | 113,403 | — | — | — | — |
+| h200s · 1 | `tmem_roof -n512 -i8` | — | 61,557 | — | — | — | — |
+| h200s · 1 | `bwstream -n2048 -u4 -b32` | — | 394,320 | — | — | — | — |
+| h200s · 1 | `war_order -n65536` | — | 313,026 | — | — | — | — |
+| h200s · 1 | `ldstream -t2048 -b8 -u8 -m16 -a -l` | 170,906 | 171,913 | — | -0.59% | — | — |
+| h200s · 1 | `ldstream -t2048 -b8 -u8 -m16 -a` | — | 314,319 | — | — | — | — |
+| h200s · 1 | `smem_rate -k14 -w64 -i16` | — | 139,539 | — | — | — | — |
+| h200s · 1 | `smem_rate -k13 -w64 -i16` | — | 139,649 | — | — | — | — |
+| h200s · 1 | `smem_rate -k22 -w64 -i16 -f150` | 140,237 | 140,347 | — | -0.08% | — | — |
+| h200s · 1 | `lmem_access -n16` | — | 7,431,696 | — | — | — | — |
+| h200s · 1 | `gemm_block -m16 -n1024 -k4096 -s1` | 472,397 | 470,204 | — | +0.46% | — | — |
+| h200s · 1 | `gemm_tmem_decode -m16 -n8192 -k4096` | — | 1,154,718 | — | — | — | — |
+| h200s · 1 | `bwstream_dxa -e4096 -n256 -d2 -c0` | — | 303,533 | — | — | — | — |
+| h200s · 1 | `bwstream_dxa -e4096 -n256 -d4 -c0` | — | 135,981 | — | — | — | — |
+| h200s · 1 | `bwstream_dxa -e4096 -n32 -d2 -c0` | 42,811 | 40,609 | — | +5.14% | — | — |
+| h200g2 · 1 (stock) | `ldstream -t2048 -b8 -u8 -m16 -a -l -g1` | — | 167,279 | 171,684 | — | 199.90 / 201.57 | 194.84 / 196.54 |
+| h200g2 · 8 (stock / packed) | `ldstream -t2048 -b8 -u8 -m16 -a -l -g8` | — | 226,325 | 241,654 | — | 1,191.43 / 1,212.33 | 1,115.85 / 1,135.43 |
+| h200g2 · 8 (spread) | `ldstream -t2048 -b8 -u8 -m16 -a -l -g8` | — | 215,299 | 220,017 | — | 1,252.44 / 1,274.42 | 1,225.59 / 1,247.09 |
+| h200g2 · 16 (stock / packed) | `ldstream -t2048 -b8 -u8 -m16 -a -l -g16` | — | 433,285 | 446,877 | — | 1,244.71 / 1,266.42 | 1,206.84 / 1,227.89 |
+| h200g2 · 16 (spread) | `ldstream -t2048 -b8 -u8 -m16 -a -l -g16` | — | 433,849 | 434,828 | — | 1,243.08 / 1,264.76 | 1,240.28 / 1,261.91 |
+| h200g2 · 32 (stock) | `ldstream -t2048 -b8 -u8 -m16 -a -l -g32` | — | 845,465 | 855,942 | — | 1,275.91 / 1,298.15 | 1,260.27 / 1,282.23 |
 
-## Open items, in priority order
-1. The remaining SimX/rtlsim gap on DXA-heavy kernels (copy 7.1%, `gemm_block` 6.2%); first difference seen at warp admission before the DXA queue (findings 66).
-2. One TMA transfer at 0.38 of 1.67 lines per clock, and the multi-transfer copy at 80-87 of 105-108 B/clock: line-granular scheduling of a transfer over both line paths, not started (findings 64, 67).
-3. `h200g2` step-2 leftovers: the 48-channel remap, the deeper L2 egress paths, L1 and `h200s` L2 latency outside the profile check's 10% (findings 68).
-4. Partitions and fabric (NoC step 3), needed before any claim about cross-partition traffic.
-5. Smaller SimX/rtlsim residues: dcache without VM at 16 warps (-12.4%, findings 63), 64-warp stack replay 5.3% (findings 62), the decode-kernel rtlsim reference at the current settings.
-6. Logic depth and area of the merged knobs; synthesis timing of the NoC.
+All h200g2 rows use `ldstream -t2048 -b8 -u8 -m16 -a -l -gN`. Each of the N CTAs occupies one SM with 2,048 threads. The stock launch uses consecutive cores from 0. For 8 and 16 SMs this packs the CTAs in the first group. For the placement comparison, the host wrote the bitwise complement of the 32-bit active mask to `VX_DCR_KMU_CORE_DISABLE0` before launching the kernel at both revisions. Packed and stock runs matched in cycles and DRAM request counts. Spread used cores 0–3 and 16–19 at 8 SMs, or 0–7 and 16–23 at 16 SMs. Each selected core retired 250,196 instructions.
+
+Read and total off-chip GB/s count device DRAM reads and reads plus writes, respectively, at 64 bytes per request and 1.98 GHz, divided by the same device cycle count. The byte counts agreed with the sum of the 32-byte Ramulator bursts across all 32 channels. [Load benchmark](../../tests/regression/ldstream/main.cpp) · [Earlier bandwidth sweep](noc-step2.md)
+
+`gemm_block` was compiled with `-DMTILES=1 -DPROFILE_ENABLE` and `gemm_tmem_decode` with `-DKSTEPS=2 -DPIPE=6 -DXFER=8192`. The other runs used the study’s existing `-DVX_DBG_STALL_TIMEOUT=20000000` watchdog setting.
+
+## Interpreting the measurements
+
+Retired instruction counts matched on all five h200s comparisons. The largest cycle gap was the 32-tile DXA copy. It retired 9,394 instructions and took 2,202 more cycles in rtlsim (+5.14%). The lean load stream went the other way, taking 1,007 more cycles in SimX.
+
+With 16 uplink lanes, spreading 8 SMs increased read bandwidth by 9.83% over packing them into one group. At 16 SMs the increase was 2.77%. The corresponding changes with 32 lanes were +5.12% and −0.13%. With all 32 SMs active, narrowing the uplink reduced read bandwidth from 1,275.91 to 1,260.27 GB/s (−1.23%).
+
+On the physical H200, plain 16-byte loads delivered 239 GB/s on one SM. With eight SMs in four TPC pairs, the hardware measured 1,274.1 GB/s packed in one GPC and 1,893.1 GB/s spread across GPCs. The hardware rates count useful bytes in the timed memory interval, with two 1,024-thread CTAs per SM. The simulated stream uses 8-byte loads in one 2,048-thread CTA per SM and counts device DRAM requests over the full active interval. Placement, HBM stack count and L2 topology also differ. The profile models a shared L2. Cross-partition traffic is outside its scope. [H200 placement measurements, §C.1](tpc-placement-and-borrowing.md)
+
+Each DXA transfer belongs to one worker, so the multi-transfer copy also measures how workers share the line paths. For co-run experiments, `gemm_block` assigns bandwidth and compute roles to CTAs by core ID within a single launch. [DXA measurements](tma-rate.md) · [GEMM kernel](../../tests/regression/gemm_block/kernel.cpp)
+
+## Changes included in this baseline
+
+Findings 72–77 cover the SimX L2 response stages, fair shared-TLB walk grants, the barrier drain through the final MMU and LSU handshakes, alternating L2 fills and lazy refetches, SimX cache queue boundaries, and the backpressure-aware DRAM adapter shared by both simulators. [Findings and verification](upstream-pr-candidates.md)

@@ -1,16 +1,17 @@
-# Study material: calibrating SimX against a real H200
+# Vortex and H200 measurements
 
-Working notes, scripts and raw results behind the `h200s` profile and the
-fixes on this branch. Not part of Vortex proper; kept here so it can be read
-on GitHub.
+The goal is for pending work to make progress under contention in RTL and
+SimX. H200 measurements show where the model is faster or slower. The model
+status page gives the measured gaps by workload and identifies missing
+comparisons. [English](notes/h200-model-status.md) · [한국어](notes/h200-model-status.ko.md)
 
 | Path | What |
 |---|---|
 | `notes/upstream-pr-candidates.md` | Every finding (bugs, calibration, tests) with evidence and status |
 | `notes/upstream-pr-candidates.ko.md` | The same in Korean, brought up to the current state |
-| `notes/h200-model-status.md`, `notes/h200-model-status.ko.md` | One page for someone about to run experiments: profiles, how to run a point, model against the part and SimX against rtlsim by kernel class, what not to trust, open items (English and Korean) |
-| `notes/upstream-issue-drafts.md` | Issue texts for the three SimX/runtime bugs |
-| `notes/open-threads.md` | In-flight state, newest section last |
+| `notes/h200-model-status.md`, `notes/h200-model-status.ko.md` | Reproduction settings, one-SM SimX and rtlsim cycle counts, multi-SM off-chip bandwidth, and comparisons with measured hardware (English and Korean) |
+| `notes/upstream-issue-drafts.md` | Three SimX/runtime issue drafts against upstream as of 2026-11-20 |
+| `notes/open-threads.md` | Dated investigation log, 2026-11-20 through 2026-11-25 |
 | `notes/corun-workloads.md` | The co-run scenario (Qwen3.5-9B decode beside Z-Image-Turbo) and its real-H200 measurements |
 | `notes/vortex-design-inefficiencies.md` | Core and DXA findings |
 | `notes/tpc-placement-and-borrowing.md` | Real H200: does borrowing other SMs' TMA help, and what placement over TPCs and GPCs does to a memory-bound job |
@@ -19,22 +20,22 @@ on GitHub.
 | `notes/h200-bystander.md` | Real H200: why a saturated GPC slows SMs elsewhere (a backlog of unique-line requests at the L2 slices serving it), a model, and the in-flight cap that avoids it |
 | `notes/gpu-noc-sources.md` | What the primary sources (NVIDIA documents, patents, papers, Accel-Sim) say about the SM-to-memory network, with quotes |
 | `notes/related-work-placement.md` | Related work on GPC/partition placement, per-SM bandwidth and SM sharing, against our measurements |
-| `notes/noc-and-design-space.md` | How Vortex connects SMs to memory today, what real GPUs do, and the design space for a memory-bound job on few SMs (corrected in place) |
-| `notes/noc-and-design-space-figures.md` | Figure specifications for the note above |
-| `notes/noc-model-design.md` | Design of a network and L2/memory model for Vortex, and the `h200g2` / `h200g4` / `h200g4x8` shapes (in progress) |
-| `notes/noc-design-verification.md` | Independent verification of that design: verdict and blocking items (in progress) |
+| `notes/noc-and-design-space.md` | SM-to-memory paths at `3ae4586ae`, H200 measurements and design alternatives (2026-11-21) |
+| `notes/noc-and-design-space-figures.md` | Figure specifications for the same revision |
+| `notes/noc-model-design.md` | November 21 network proposal, including experimental four-group shapes. The checked-in `h200g2` has two groups sharing one L2 with fixed slice-to-channel routing. |
+| `notes/noc-design-verification.md` | November 21 review of the network proposal and its prototype |
 | `notes/gpc-limit-design.md` | Is there a hardware proposal in the GPC limit? (no, not on its own) |
 | `notes/smem-bypass-design.md` | Is feeding the tensor core without shared memory worth it for decode? (not a proposal on its own) |
 | `notes/sm-sharing-design-space.md` | Can an SM be shared between a memory-bound and a compute-bound job without starving the memory job? |
 | `notes/sm-sharing-figures.md` | Figure specifications for the note above |
 | `notes/framing-critique.md` | Reviewer-style critique of the research framing (verdict: revise) |
-| `notes/ice-cluster.md` | How the ICE cluster is set up as a second, free cluster for SimX runs (in progress) |
+| `notes/ice-cluster.md` | ICE setup and cross-cluster validation recorded on 2026-11-21 |
 | `notes/simx-perf.md` | SimX wall-clock optimisation with bit-identical cycle counts (in progress) |
 | `notes/sm-rate.md` | Why one simulated SM moves memory at half the H200 rate: shared-memory stores, the DXA engine's port and issue loop, plain loads like for like (running log, interim) |
 | `notes/h200-wgmma-width.md` | Real H200: tensor-core throughput against wgmma tile width and number of issuers; the roof is 4,096 FLOPs per actual SM clock |
 | `notes/*.patch` | Patches as produced by the investigations (most are already commits on this branch; `dxa_mc_parity.patch`, `warp_rate.patch`, `noc_model.patch`, `ld_calib.patch`, `wrr_fetch_ahead_rtl_wip.patch` are not; the per-warp rate work is on branch `feature/warp-rate`) |
 | `notes/noc_collect.py` | Result collection for the network-model runs |
-| `pr/notes/` | Notes of the upstream-PR effort (wound down 2026-11-21); `INDEX.md` is its final state. Some notes are drafts (in progress) |
+| `pr/notes/` | Archived upstream PR drafts. `INDEX.md` records their state when the effort ended on 2026-11-21. |
 | `pr/scripts/` | Run scripts of that effort |
 | `ice/` | Scripts for running SimX points on the ICE cluster |
 | `scripts/run_point.sbatch` | One simulator data point: configure, build and run in a node-local tree |

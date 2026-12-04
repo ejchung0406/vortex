@@ -1,8 +1,8 @@
 # Upstream issue drafts (vortexgpgpu/vortex)
 
-Checked against upstream `master` at ccf811e11 (2026-11-20): none of the files
-below changed since our merge base, so all three still apply. Fixes are on the
-fork branch `ejchung0406/vortex:feature/dxa-borrowing`.
+These drafts describe upstream `master` at `ccf811e11` on 2026-11-20. All three
+issues applied at that revision. The fixes described below were on the fork's
+`feature/dxa-borrowing` branch.
 
 ---
 
@@ -60,9 +60,10 @@ streaming loads this costs SimX about a third of an SM's load throughput.
 threads, 4 dcache banks: rtlsim 20,570 cycles; SimX 25,824 as is, 20,266 when
 it holds.
 
-**Fix.** Commit cbc696a98 on the fork adds the hold behind
-`VX_CFG_DCACHE_FWD_HOLD` (default 0 = old behaviour) and makes SimX model
-`VX_CFG_DCACHE_CRSQ_SIZE`. Happy to make the hold unconditional if preferred.
+**Fix.** Commit `cbc696a98` made the hold optional through
+`VX_CFG_DCACHE_FWD_HOLD` (then off by default) and made SimX model
+`VX_CFG_DCACHE_CRSQ_SIZE`. Since `60aec68b1` on November 27, SimX always
+holds a forwardable read until the bank's core-response queue can accept it.
 
 ---
 
